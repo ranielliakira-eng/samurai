@@ -1,1 +1,283 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8" />
+  <title>Samurai - HTML5 Canvas</title>
+  <style>
+    body {
+      margin: 0;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      background: #18181b;
+      color: #f4f4f5;
+      font-family: sans-serif;
+    }
+    canvas {
+      background: #27272a;
+      border: 1px solid #3f3f46;
+      cursor: pointer;
+    }
+    p {
+      margin: 8px 0 0;
+      font-size: 14px;
+      color: #a1a1aa;
+    }
+  </style>
+</head>
+<body>
+  <div>
+    <canvas id="game" width="800" height="450"></canvas>
+    <p>
+      <strong>A / D</strong> ou <strong>Setas</strong>: andar &nbsp;|&nbsp;
+      <strong>Espaço / J / Clique</strong>: saque/golpe &nbsp;|&nbsp;
+      <strong>H</strong>: mostrar/ocultar hitboxes
+    </p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    const animations = {
+      idle: {
+        src: 'samurai_idle_fita.png',
+        frames: 4,
+        fps: 7,
+        loop: true,
+        image: new Image(),
+        loaded: false
+      },
+      attack: {
+        src: 'samurai_saque_golpe_fita.png',
+        frames: 4,
+        fps: 12,
+        loop: false,
+        image: new Image(),
+        loaded: false
+      }
+    };
+
+    const anchor = { x: 260, y: 390 }; // Base dos pés do samurai
+    const scale = 0.65;
+    const moveSpeed = 220;
+
+    // Alvo de treino para testar o alcance e altura da hitbox
+    const target = {
+      x: 560,
+      y: 265,
+      w: 54,
+      h: 125,
+      hitFlash: 0,
+      hits: 0
+    };
+
+    let facing = 1; // 1 = direita, -1 = esquerda
+    let currentState = 'idle';
+    let frameIndex = 0;
+    let elapsed = 0;
+    let lastTimestamp = 0;
+    let showHitboxes = true;
+    let attackHitApplied = false;
+
+    const keys = { left: false, right: false };
+
+    function setState(newState) {
+      if (currentState === newState && newState === 'attack') return;
+      currentState = newState;
+      frameIndex = 0;
+      elapsed = 0;
+      if (newState === 'attack') {
+        attackHitApplied = false;
+      }
+    }
+
+    let loadedCount = 0;
+    const totalSheets = Object.keys(animations).length;
+
+    for (const key of Object.keys(animations)) {
+      const anim = animations[key];
+      anim.image.src = anim.src;
+      anim.image.onload = () => {
+        anim.loaded = true;
+        loadedCount++;
+        if (loadedCount === totalSheets) {
+          requestAnimationFrame(loop);
+        }
+      };
+    }
+
+    function triggerAttack() {
+      setState('attack');
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+      if (e.code === 'Space' || e.code === 'KeyJ') {
+        e.preventDefault();
+        triggerAttack();
+      }
+      if (e.code === 'KeyH') {
+        showHitboxes = !showHitboxes;
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    });
+
+    canvas.addEventListener('click', triggerAttack);
+
+    // Hitbox calibrada na linha média do tronco/corte
+    function getSwordHitbox() {
+      if (currentState !== 'attack' || frameIndex < 2) return null;
+
+      const reach = frameIndex === 3 ? 128 : 96;
+      const boxW = reach;
+      const boxH = 52;
+      const boxY = anchor.y - 110;
+      const boxX = facing === 1
+        ? anchor.x + 12
+        : anchor.x - 12 - boxW;
+
+      return { x: boxX, y: boxY, w: boxW, h: boxH };
+    }
+
+    function rectsOverlap(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function drawBackground() {
+      const sky = ctx.createLinearGradient(0, 0, 0, anchor.y);
+      sky.addColorStop(0, '#312e81');
+      sky.addColorStop(0.5, '#ea580c');
+      sky.addColorStop(1, '#fde68a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, canvas.width, anchor.y);
+
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.75)';
+      ctx.beginPath();
+      ctx.arc(620, 210, 48, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(575, 195, 14, 195);
+      ctx.fillRect(651, 195, 14, 195);
+      ctx.fillRect(555, 185, 130, 12);
+      ctx.fillRect(565, 210, 110, 9);
+
+      ctx.fillStyle = '#44403c';
+      ctx.fillRect(0, anchor.y, canvas.width, canvas.height - anchor.y);
+
+      ctx.strokeStyle = '#78716c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, anchor.y);
+      ctx.lineTo(canvas.width, anchor.y);
+      ctx.stroke();
+    }
+
+    function drawTarget() {
+      ctx.save();
+      ctx.fillStyle = target.hitFlash > 0 ? '#fca5a5' : '#9ca3af';
+      ctx.fillRect(target.x, target.y, target.w, target.h);
+
+      ctx.beginPath();
+      ctx.arc(target.x + target.w / 2, target.y - 18, 18, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '13px sans-serif';
+      ctx.fillText(`Golpes: ${target.hits}`, target.x - 6, target.y - 46);
+      ctx.restore();
+    }
+
+    function loop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = (timestamp - lastTimestamp) / 1000;
+      const dtMs = timestamp - lastTimestamp;
+      lastTimestamp = timestamp;
+
+      let dirX = 0;
+      if (keys.left) dirX -= 1;
+      if (keys.right) dirX += 1;
+
+      if (dirX !== 0) facing = dirX;
+
+      if (currentState !== 'attack') {
+        anchor.x += dirX * moveSpeed * dt;
+        anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x));
+      }
+
+      const anim = animations[currentState];
+      const frameDuration = 1000 / anim.fps;
+
+      elapsed += dtMs;
+      if (elapsed >= frameDuration) {
+        elapsed -= frameDuration;
+
+        if (frameIndex < anim.frames - 1) {
+          frameIndex++;
+        } else if (anim.loop) {
+          frameIndex = 0;
+        } else {
+          setState('idle');
+        }
+      }
+
+      if (target.hitFlash > 0) {
+        target.hitFlash = Math.max(0, target.hitFlash - dt);
+      }
+
+      const swordHitbox = getSwordHitbox();
+      if (swordHitbox && !attackHitApplied && rectsOverlap(swordHitbox, target)) {
+        attackHitApplied = true;
+        target.hits++;
+        target.hitFlash = 0.18;
+      }
+
+      drawBackground();
+      drawTarget();
+
+      const activeAnim = animations[currentState];
+      const frameW = activeAnim.image.width / activeAnim.frames;
+      const frameH = activeAnim.image.height;
+      const drawW = frameW * scale;
+      const drawH = frameH * scale;
+
+      ctx.save();
+      ctx.translate(anchor.x, anchor.y);
+      ctx.scale(facing, 1);
+      ctx.drawImage(
+        activeAnim.image,
+        frameIndex * frameW, 0, frameW, frameH,
+        -drawW / 2, -drawH, drawW, drawH
+      );
+      ctx.restore();
+
+      if (showHitboxes) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(target.x, target.y, target.w, target.h);
+
+        if (swordHitbox) {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+          ctx.strokeStyle = '#ef4444';
+          ctx.fillRect(swordHitbox.x, swordHitbox.y, swordHitbox.w, swordHitbox.h);
+          ctx.strokeRect(swordHitbox.x, swordHitbox.y, swordHitbox.w, swordHitbox.h);
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
 
