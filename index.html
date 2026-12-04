@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
   <meta charset="UTF-8" />
-  <title>Samurai Combo & Pulo - HTML5 Canvas</title>
+  <title>Samurai Swordsman - HTML5 Canvas</title>
   <style>
     body {
       margin: 0;
@@ -31,8 +31,11 @@
     <canvas id="game" width="800" height="450"></canvas>
     <p>
       <strong>A / D</strong> ou <strong>Setas</strong>: andar &nbsp;|&nbsp;
+      <strong>Shift</strong>: correr &nbsp;|&nbsp;
       <strong>W / Cima</strong>: pular &nbsp;|&nbsp;
       <strong>Espaço / J / Clique</strong>: combar (1 → 2 → 3) &nbsp;|&nbsp;
+      <strong>K</strong>: dano &nbsp;|&nbsp;
+      <strong>R</strong>: reiniciar &nbsp;|&nbsp;
       <strong>H</strong>: hitboxes
     </p>
   </div>
@@ -41,18 +44,48 @@
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
 
+    // Ajusta basePath conforme a localização do HTML em relação a "Assets/Swordsman"
+    const basePath = '../Assets/Samurai/';
+
     const animations = {
       idle: {
-        src: 'samurai_idle_fita.png',
+        src: `${basePath}Idle.png`,
         frames: 4,
         fps: 7,
         loop: true,
-        heightMult: 0.8,
+        heightMult: 1.0,
+        image: new Image(),
+        loaded: false
+      },
+      walk: {
+        src: `${basePath}Walk.png`,
+        frames: 4,
+        fps: 10,
+        loop: true,
+        heightMult: 1.0,
+        image: new Image(),
+        loaded: false
+      },
+      run: {
+        src: `${basePath}Run.png`,
+        frames: 4,
+        fps: 14,
+        loop: true,
+        heightMult: 1.0,
+        image: new Image(),
+        loaded: false
+      },
+      jump: {
+        src: `${basePath}Jump.png`,
+        frames: 4,
+        fps: 10,
+        loop: true,
+        heightMult: 1.0,
         image: new Image(),
         loaded: false
       },
       attack0: {
-        src: 'samurai_atk1.png',
+        src: `${basePath}Attack_1.png`,
         frames: 4,
         fps: 12,
         loop: false,
@@ -61,7 +94,7 @@
         loaded: false
       },
       attack1: {
-        src: 'samurai_atk2.png',
+        src: `${basePath}Attack_2.png`,
         frames: 4,
         fps: 14,
         loop: false,
@@ -70,9 +103,27 @@
         loaded: false
       },
       attack2: {
-        src: 'samurai_atk3.png',
+        src: `${basePath}Attack_3.png`,
         frames: 4,
         fps: 15,
+        loop: false,
+        heightMult: 1.0,
+        image: new Image(),
+        loaded: false
+      },
+      hurt: {
+        src: `${basePath}Hurt.png`,
+        frames: 2,
+        fps: 10,
+        loop: false,
+        heightMult: 1.0,
+        image: new Image(),
+        loaded: false
+      },
+      dead: {
+        src: `${basePath}Dead.png`,
+        frames: 4,
+        fps: 8,
         loop: false,
         heightMult: 1.0,
         image: new Image(),
@@ -82,14 +133,16 @@
 
     const groundY = 390;
     const anchor = { x: 260, y: groundY };
-    const targetHeight = 140; // Altura padrão na tela mesmo com fitas de tamanhos diferentes
-    const moveSpeed = 220;
+    const targetHeight = 140;
+    const walkSpeed = 200;
+    const runSpeed = 360;
     const gravity = 1100;
     const jumpForce = 480;
     const COMBO_RESET_DELAY = 700;
 
     let vy = 0;
     let isGrounded = true;
+    let hp = 100;
 
     const target = {
       x: 560,
@@ -101,7 +154,8 @@
     };
 
     let facing = 1; // 1 = direita, -1 = esquerda
-    let currentState = 'idle';
+    let currentState = 'idle'; // 'idle' | 'attack' | 'hurt' | 'dead'
+    let prevAnimKey = 'idle';
     let comboStep = 0;
     let nextAttackQueued = false;
     let comboResetTimer = 0;
@@ -112,10 +166,15 @@
     let showHitboxes = true;
     let attackHitApplied = false;
 
-    const keys = { left: false, right: false };
+    const keys = { left: false, right: false, run: false };
 
-    function getActiveAnimKey() {
-      return currentState === 'attack' ? `attack${comboStep}` : 'idle';
+    function getActiveAnimKey(dirX) {
+      if (currentState === 'dead') return 'dead';
+      if (currentState === 'hurt') return 'hurt';
+      if (currentState === 'attack') return `attack${comboStep}`;
+      if (!isGrounded) return 'jump';
+      if (dirX !== 0) return keys.run ? 'run' : 'walk';
+      return 'idle';
     }
 
     function getDrawDimensions(anim) {
@@ -138,6 +197,8 @@
     }
 
     function triggerAttack() {
+      if (currentState === 'dead' || currentState === 'hurt') return;
+
       if (currentState !== 'attack') {
         startAttackStep(0);
         return;
@@ -146,6 +207,32 @@
       if (comboStep < 2) {
         nextAttackQueued = true;
       }
+    }
+
+    function takeDamage(amount = 25) {
+      if (currentState === 'dead') return;
+      hp = Math.max(0, hp - amount);
+      nextAttackQueued = false;
+      comboStep = 0;
+      frameIndex = 0;
+      elapsed = 0;
+      currentState = hp === 0 ? 'dead' : 'hurt';
+    }
+
+    function resetCharacter() {
+      hp = 100;
+      anchor.x = 260;
+      anchor.y = groundY;
+      vy = 0;
+      isGrounded = true;
+      currentState = 'idle';
+      comboStep = 0;
+      nextAttackQueued = false;
+      comboResetTimer = 0;
+      frameIndex = 0;
+      elapsed = 0;
+      target.hits = 0;
+      target.hitFlash = 0;
     }
 
     function fallbackLoop(timestamp) {
@@ -178,14 +265,26 @@
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
-      if ((e.code === 'KeyW' || e.code === 'ArrowUp') && isGrounded) {
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.run = true;
+
+      if ((e.code === 'KeyW' || e.code === 'ArrowUp') && isGrounded && currentState !== 'dead' && currentState !== 'hurt') {
         vy = -jumpForce;
         isGrounded = false;
       }
+
       if (e.code === 'Space' || e.code === 'KeyJ') {
         e.preventDefault();
         triggerAttack();
       }
+
+      if (e.code === 'KeyK') {
+        takeDamage(25);
+      }
+
+      if (e.code === 'KeyR') {
+        resetCharacter();
+      }
+
       if (e.code === 'KeyH') {
         showHitboxes = !showHitboxes;
       }
@@ -194,6 +293,7 @@
     window.addEventListener('keyup', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.run = false;
     });
 
     canvas.addEventListener('click', triggerAttack);
@@ -274,13 +374,15 @@
 
     function updateAndRender(dt, dtMs, usePlaceholder = false) {
       let dirX = 0;
-      if (keys.left) dirX -= 1;
-      if (keys.right) dirX += 1;
+      if (currentState !== 'dead' && currentState !== 'hurt') {
+        if (keys.left) dirX -= 1;
+        if (keys.right) dirX += 1;
+        if (dirX !== 0) facing = dirX;
+      }
 
-      if (dirX !== 0) facing = dirX;
-
-      if (currentState !== 'attack') {
-        anchor.x += dirX * moveSpeed * dt;
+      if (currentState === 'idle') {
+        const speed = keys.run ? runSpeed : walkSpeed;
+        anchor.x += dirX * speed * dt;
         anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x));
 
         if (comboStep > 0) {
@@ -303,7 +405,13 @@
         }
       }
 
-      const animKey = getActiveAnimKey();
+      const animKey = getActiveAnimKey(dirX);
+      if (animKey !== prevAnimKey) {
+        frameIndex = 0;
+        elapsed = 0;
+        prevAnimKey = animKey;
+      }
+
       const anim = animations[animKey];
       const frameDuration = 1000 / anim.fps;
 
@@ -325,6 +433,13 @@
             nextAttackQueued = false;
             comboResetTimer = 0;
           }
+        } else if (currentState === 'hurt') {
+          currentState = 'idle';
+          frameIndex = 0;
+          elapsed = 0;
+        } else if (currentState === 'dead') {
+          // Mantém o último quadro de morte até reiniciar com R
+          frameIndex = anim.frames - 1;
         }
       }
 
@@ -358,7 +473,14 @@
         ctx.save();
         ctx.translate(anchor.x, anchor.y);
         ctx.scale(facing, 1);
-        ctx.fillStyle = currentState === 'attack' ? '#dc2626' : '#52525b';
+        let fallbackColor = '#52525b';
+        if (currentState === 'dead') fallbackColor = '#18181b';
+        else if (currentState === 'hurt') fallbackColor = '#f43f5e';
+        else if (currentState === 'attack') fallbackColor = '#dc2626';
+        else if (animKey === 'jump') fallbackColor = '#38bdf8';
+        else if (animKey === 'run') fallbackColor = '#f59e0b';
+        else if (animKey === 'walk') fallbackColor = '#ea580c';
+        ctx.fillStyle = fallbackColor;
         ctx.fillRect(-24, -130, 48, 130);
         ctx.restore();
       }
@@ -379,7 +501,7 @@
       ctx.fillStyle = '#ffffff';
       ctx.font = '13px sans-serif';
       ctx.fillText(
-        `Estado: ${animKey} | Chão: ${isGrounded ? 'SIM' : 'NÃO'} | Fila: ${nextAttackQueued ? 'SIM' : 'NÃO'}`,
+        `HP: ${hp} | Estado: ${animKey} | Chão: ${isGrounded ? 'SIM' : 'NÃO'} | Fila: ${nextAttackQueued ? 'SIM' : 'NÃO'}`,
         14,
         24
       );
