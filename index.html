@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
   <meta charset="UTF-8" />
-  <title>Samurai Swordsman - HTML5 Canvas</title>
+  <title>Samurai</title>
   <style>
     body {
       margin: 0;
@@ -30,8 +30,8 @@
   <div>
     <canvas id="game" width="800" height="450"></canvas>
     <p>
-      <strong>A / D</strong> ou <strong>Setas</strong>: andar &nbsp;|&nbsp;
-      <strong>Shift</strong>: correr &nbsp;|&nbsp;
+      <strong>A / D</strong> ou <strong>Setas</strong>: andar (segure para correr) &nbsp;|&nbsp;
+      <strong>Shift</strong>: correr na hora &nbsp;|&nbsp;
       <strong>W / Cima</strong>: pular &nbsp;|&nbsp;
       <strong>Espaço / J / Clique</strong>: combar (1 → 2 → 3) &nbsp;|&nbsp;
       <strong>K</strong>: dano &nbsp;|&nbsp;
@@ -86,7 +86,7 @@
       },
       attack0: {
         src: `${basePath}Attack_1.png`,
-        frames: 4,
+        frames: 6,
         fps: 12,
         loop: false,
         heightMult: 1.0,
@@ -139,10 +139,15 @@
     const gravity = 1100;
     const jumpForce = 480;
     const COMBO_RESET_DELAY = 700;
+    const RUN_HOLD_DELAY = 350; // Tempo (ms) segurando A/D ou setas para virar run
 
     let vy = 0;
     let isGrounded = true;
     let hp = 100;
+
+    let holdMoveTimer = 0;
+    let isAutoRunning = false;
+    let lastMoveDir = 0;
 
     const target = {
       x: 560,
@@ -168,12 +173,16 @@
 
     const keys = { left: false, right: false, run: false };
 
+    function isRunningNow(dirX) {
+      return isGrounded && dirX !== 0 && currentState === 'idle' && (keys.run || isAutoRunning);
+    }
+
     function getActiveAnimKey(dirX) {
       if (currentState === 'dead') return 'dead';
       if (currentState === 'hurt') return 'hurt';
       if (currentState === 'attack') return `attack${comboStep}`;
       if (!isGrounded) return 'jump';
-      if (dirX !== 0) return keys.run ? 'run' : 'walk';
+      if (dirX !== 0) return isRunningNow(dirX) ? 'run' : 'walk';
       return 'idle';
     }
 
@@ -194,6 +203,8 @@
       nextAttackQueued = false;
       comboResetTimer = 0;
       attackHitApplied = false;
+      holdMoveTimer = 0;
+      isAutoRunning = false;
     }
 
     function triggerAttack() {
@@ -216,6 +227,8 @@
       comboStep = 0;
       frameIndex = 0;
       elapsed = 0;
+      holdMoveTimer = 0;
+      isAutoRunning = false;
       currentState = hp === 0 ? 'dead' : 'hurt';
     }
 
@@ -229,6 +242,9 @@
       comboStep = 0;
       nextAttackQueued = false;
       comboResetTimer = 0;
+      holdMoveTimer = 0;
+      isAutoRunning = false;
+      lastMoveDir = 0;
       frameIndex = 0;
       elapsed = 0;
       target.hits = 0;
@@ -270,6 +286,8 @@
       if ((e.code === 'KeyW' || e.code === 'ArrowUp') && isGrounded && currentState !== 'dead' && currentState !== 'hurt') {
         vy = -jumpForce;
         isGrounded = false;
+        holdMoveTimer = 0;
+        isAutoRunning = false;
       }
 
       if (e.code === 'Space' || e.code === 'KeyJ') {
@@ -380,8 +398,24 @@
         if (dirX !== 0) facing = dirX;
       }
 
+      if (isGrounded && dirX !== 0 && currentState === 'idle') {
+        if (dirX !== lastMoveDir) {
+          holdMoveTimer = 0;
+          isAutoRunning = false;
+          lastMoveDir = dirX;
+        }
+        holdMoveTimer += dtMs;
+        if (holdMoveTimer >= RUN_HOLD_DELAY) {
+          isAutoRunning = true;
+        }
+      } else {
+        holdMoveTimer = 0;
+        isAutoRunning = false;
+        if (dirX === 0) lastMoveDir = 0;
+      }
+
       if (currentState === 'idle') {
-        const speed = keys.run ? runSpeed : walkSpeed;
+        const speed = isRunningNow(dirX) ? runSpeed : walkSpeed;
         anchor.x += dirX * speed * dt;
         anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x));
 
@@ -438,7 +472,6 @@
           frameIndex = 0;
           elapsed = 0;
         } else if (currentState === 'dead') {
-          // Mantém o último quadro de morte até reiniciar com R
           frameIndex = anim.frames - 1;
         }
       }
