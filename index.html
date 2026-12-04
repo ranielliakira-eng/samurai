@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
   <meta charset="UTF-8" />
-  <title>Samurai - HTML5 Canvas</title>
+  <title>Samurai Combo & Pulo - HTML5 Canvas</title>
   <style>
     body {
       margin: 0;
@@ -22,6 +22,7 @@
       margin: 8px 0 0;
       font-size: 14px;
       color: #a1a1aa;
+      text-align: center;
     }
   </style>
 </head>
@@ -30,8 +31,9 @@
     <canvas id="game" width="800" height="450"></canvas>
     <p>
       <strong>A / D</strong> ou <strong>Setas</strong>: andar &nbsp;|&nbsp;
-      <strong>Espaço / J / Clique</strong>: saque/golpe &nbsp;|&nbsp;
-      <strong>H</strong>: mostrar/ocultar hitboxes
+      <strong>W / Cima</strong>: pular &nbsp;|&nbsp;
+      <strong>Espaço / J / Clique</strong>: combar (1 → 2 → 3) &nbsp;|&nbsp;
+      <strong>H</strong>: hitboxes
     </p>
   </div>
 
@@ -42,27 +44,53 @@
     const animations = {
       idle: {
         src: 'samurai_idle_fita.png',
-        frames: 3,
+        frames: 4,
         fps: 7,
         loop: true,
+        heightMult: 0.8,
         image: new Image(),
         loaded: false
       },
-      attack: {
-        src: 'samurai_saque_golpe_fita.png',
+      attack0: {
+        src: 'samurai_atk1.png',
         frames: 4,
         fps: 12,
         loop: false,
+        heightMult: 1.0,
+        image: new Image(),
+        loaded: false
+      },
+      attack1: {
+        src: 'samurai_atk2.png',
+        frames: 4,
+        fps: 14,
+        loop: false,
+        heightMult: 1.0,
+        image: new Image(),
+        loaded: false
+      },
+      attack2: {
+        src: 'samurai_atk3.png',
+        frames: 4,
+        fps: 15,
+        loop: false,
+        heightMult: 1.0,
         image: new Image(),
         loaded: false
       }
     };
 
-    const anchor = { x: 260, y: 390 }; // Base dos pés do samurai
-    const scale = 0.65;
+    const groundY = 390;
+    const anchor = { x: 260, y: groundY };
+    const targetHeight = 140; // Altura padrão na tela mesmo com fitas de tamanhos diferentes
     const moveSpeed = 220;
+    const gravity = 1100;
+    const jumpForce = 480;
+    const COMBO_RESET_DELAY = 700;
 
-    // Alvo de treino para testar o alcance e altura da hitbox
+    let vy = 0;
+    let isGrounded = true;
+
     const target = {
       x: 560,
       y: 265,
@@ -74,6 +102,10 @@
 
     let facing = 1; // 1 = direita, -1 = esquerda
     let currentState = 'idle';
+    let comboStep = 0;
+    let nextAttackQueued = false;
+    let comboResetTimer = 0;
+
     let frameIndex = 0;
     let elapsed = 0;
     let lastTimestamp = 0;
@@ -82,14 +114,47 @@
 
     const keys = { left: false, right: false };
 
-    function setState(newState) {
-      if (currentState === newState && newState === 'attack') return;
-      currentState = newState;
+    function getActiveAnimKey() {
+      return currentState === 'attack' ? `attack${comboStep}` : 'idle';
+    }
+
+    function getDrawDimensions(anim) {
+      const frameW = anim.image.width / anim.frames;
+      const frameH = anim.image.height;
+      const drawH = targetHeight * (anim.heightMult || 1);
+      const scale = drawH / frameH;
+      const drawW = frameW * scale;
+      return { frameW, frameH, drawW, drawH };
+    }
+
+    function startAttackStep(step) {
+      currentState = 'attack';
+      comboStep = step;
       frameIndex = 0;
       elapsed = 0;
-      if (newState === 'attack') {
-        attackHitApplied = false;
+      nextAttackQueued = false;
+      comboResetTimer = 0;
+      attackHitApplied = false;
+    }
+
+    function triggerAttack() {
+      if (currentState !== 'attack') {
+        startAttackStep(0);
+        return;
       }
+
+      if (comboStep < 2) {
+        nextAttackQueued = true;
+      }
+    }
+
+    function fallbackLoop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = (timestamp - lastTimestamp) / 1000;
+      const dtMs = timestamp - lastTimestamp;
+      lastTimestamp = timestamp;
+      updateAndRender(dt, dtMs, true);
+      requestAnimationFrame(fallbackLoop);
     }
 
     let loadedCount = 0;
@@ -105,15 +170,18 @@
           requestAnimationFrame(loop);
         }
       };
-    }
-
-    function triggerAttack() {
-      setState('attack');
+      anim.image.onerror = () => {
+        if (!lastTimestamp) requestAnimationFrame(fallbackLoop);
+      };
     }
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+      if ((e.code === 'KeyW' || e.code === 'ArrowUp') && isGrounded) {
+        vy = -jumpForce;
+        isGrounded = false;
+      }
       if (e.code === 'Space' || e.code === 'KeyJ') {
         e.preventDefault();
         triggerAttack();
@@ -130,14 +198,19 @@
 
     canvas.addEventListener('click', triggerAttack);
 
-    // Hitbox calibrada na linha média do tronco/corte
     function getSwordHitbox() {
-      if (currentState !== 'attack' || frameIndex < 2) return null;
+      if (currentState !== 'attack' || frameIndex < 1) return null;
 
-      const reach = frameIndex === 3 ? 128 : 96;
-      const boxW = reach;
-      const boxH = 52;
-      const boxY = anchor.y - 110;
+      const configs = [
+        { reach: 112, h: 52, yOffset: -110 },
+        { reach: 124, h: 56, yOffset: -115 },
+        { reach: 136, h: 72, yOffset: -120 }
+      ];
+      const cfg = configs[comboStep] || configs[0];
+
+      const boxW = cfg.reach;
+      const boxH = cfg.h;
+      const boxY = anchor.y + cfg.yOffset;
       const boxX = facing === 1
         ? anchor.x + 12
         : anchor.x - 12 - boxW;
@@ -155,12 +228,12 @@
     }
 
     function drawBackground() {
-      const sky = ctx.createLinearGradient(0, 0, 0, anchor.y);
+      const sky = ctx.createLinearGradient(0, 0, 0, groundY);
       sky.addColorStop(0, '#312e81');
       sky.addColorStop(0.5, '#ea580c');
       sky.addColorStop(1, '#fde68a');
       ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, canvas.width, anchor.y);
+      ctx.fillRect(0, 0, canvas.width, groundY);
 
       ctx.fillStyle = 'rgba(254, 240, 138, 0.75)';
       ctx.beginPath();
@@ -174,13 +247,13 @@
       ctx.fillRect(565, 210, 110, 9);
 
       ctx.fillStyle = '#44403c';
-      ctx.fillRect(0, anchor.y, canvas.width, canvas.height - anchor.y);
+      ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
 
       ctx.strokeStyle = '#78716c';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(0, anchor.y);
-      ctx.lineTo(canvas.width, anchor.y);
+      ctx.moveTo(0, groundY);
+      ctx.lineTo(canvas.width, groundY);
       ctx.stroke();
     }
 
@@ -199,12 +272,7 @@
       ctx.restore();
     }
 
-    function loop(timestamp) {
-      if (!lastTimestamp) lastTimestamp = timestamp;
-      const dt = (timestamp - lastTimestamp) / 1000;
-      const dtMs = timestamp - lastTimestamp;
-      lastTimestamp = timestamp;
-
+    function updateAndRender(dt, dtMs, usePlaceholder = false) {
       let dirX = 0;
       if (keys.left) dirX -= 1;
       if (keys.right) dirX += 1;
@@ -214,9 +282,29 @@
       if (currentState !== 'attack') {
         anchor.x += dirX * moveSpeed * dt;
         anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x));
+
+        if (comboStep > 0) {
+          comboResetTimer += dtMs;
+          if (comboResetTimer >= COMBO_RESET_DELAY) {
+            comboStep = 0;
+            comboResetTimer = 0;
+          }
+        }
       }
 
-      const anim = animations[currentState];
+      if (!isGrounded) {
+        vy += gravity * dt;
+        anchor.y += vy * dt;
+
+        if (anchor.y >= groundY) {
+          anchor.y = groundY;
+          vy = 0;
+          isGrounded = true;
+        }
+      }
+
+      const animKey = getActiveAnimKey();
+      const anim = animations[animKey];
       const frameDuration = 1000 / anim.fps;
 
       elapsed += dtMs;
@@ -227,8 +315,16 @@
           frameIndex++;
         } else if (anim.loop) {
           frameIndex = 0;
-        } else {
-          setState('idle');
+        } else if (currentState === 'attack') {
+          if (nextAttackQueued && comboStep < 2) {
+            startAttackStep(comboStep + 1);
+          } else {
+            currentState = 'idle';
+            frameIndex = 0;
+            elapsed = 0;
+            nextAttackQueued = false;
+            comboResetTimer = 0;
+          }
         }
       }
 
@@ -246,21 +342,26 @@
       drawBackground();
       drawTarget();
 
-      const activeAnim = animations[currentState];
-      const frameW = activeAnim.image.width / activeAnim.frames;
-      const frameH = activeAnim.image.height;
-      const drawW = frameW * scale;
-      const drawH = frameH * scale;
+      if (!usePlaceholder && anim.loaded && anim.image.width > 0) {
+        const { frameW, frameH, drawW, drawH } = getDrawDimensions(anim);
 
-      ctx.save();
-      ctx.translate(anchor.x, anchor.y);
-      ctx.scale(facing, 1);
-      ctx.drawImage(
-        activeAnim.image,
-        frameIndex * frameW, 0, frameW, frameH,
-        -drawW / 2, -drawH, drawW, drawH
-      );
-      ctx.restore();
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+        ctx.scale(facing, 1);
+        ctx.drawImage(
+          anim.image,
+          frameIndex * frameW, 0, frameW, frameH,
+          -drawW / 2, -drawH, drawW, drawH
+        );
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+        ctx.scale(facing, 1);
+        ctx.fillStyle = currentState === 'attack' ? '#dc2626' : '#52525b';
+        ctx.fillRect(-24, -130, 48, 130);
+        ctx.restore();
+      }
 
       if (showHitboxes) {
         ctx.strokeStyle = '#38bdf8';
@@ -275,9 +376,23 @@
         }
       }
 
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '13px sans-serif';
+      ctx.fillText(
+        `Estado: ${animKey} | Chão: ${isGrounded ? 'SIM' : 'NÃO'} | Fila: ${nextAttackQueued ? 'SIM' : 'NÃO'}`,
+        14,
+        24
+      );
+    }
+
+    function loop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = (timestamp - lastTimestamp) / 1000;
+      const dtMs = timestamp - lastTimestamp;
+      lastTimestamp = timestamp;
+      updateAndRender(dt, dtMs, false);
       requestAnimationFrame(loop);
     }
   </script>
 </body>
 </html>
-
