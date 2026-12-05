@@ -269,7 +269,7 @@
       anim.image.onload = () => {
         anim.loaded = true;
         loadedCount++;
-        if (loadedCount === totalSheets) {
+        if (loadedCount >= 1) {
           requestAnimationFrame(loop);
         }
       };
