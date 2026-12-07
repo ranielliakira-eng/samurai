@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
   <meta charset="UTF-8" />
-  <title>Samurai</title>
+  <title>Samurai vs Enemy AI</title>
   <style>
     body {
       margin: 0;
@@ -44,92 +44,44 @@
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
 
-    // Ajusta basePath conforme a localização do HTML em relação a "Assets/Swordsman"
-    const basePath = './Assets/Samurai/';
+    const samuraiBasePath = './Assets/Samurai/';
+    const enemyBasePath = './Assets/Enemy/';
 
-    const animations = {
-      idle: {
-        src: `${basePath}Idle.png`,
-        frames: 3,
-        fps: 4,
-        loop: true,
-        heightMult: 1.0,
-        image: new Image(),
-        loaded: false
-      },
-      walk: {
-        src: `${basePath}Walk.png`,
-        frames: 8,
-        fps: 8,
-        loop: true,
-        heightMult: 0.8,
-        image: new Image(),
-        loaded: false
-      },
-      run: {
-        src: `${basePath}Run.png`,
-        frames: 8,
-        fps: 14,
-        loop: true,
-        heightMult: 0.8,
-        image: new Image(),
-        loaded: false
-      },
-      jump: {
-        src: `${basePath}Jump.png`,
-        frames: 4,
-        fps: 10,
-        loop: true,
-        heightMult: 1.0,
-        image: new Image(),
-        loaded: false
-      },
-      attack0: {
-        src: `${basePath}Attack_1.png`,
-        frames: 4,
-        fps: 10,
-        loop: false,
-        heightMult: 1.0,
-        image: new Image(),
-        loaded: false
-      },
-      attack1: {
-        src: `${basePath}Attack_2.png`,
-        frames: 1,
-        fps: 5,
-        loop: false,
-        heightMult: 1.0,
-        image: new Image(),
-        loaded: false
-      },
-      attack2: {
-        src: `${basePath}Attack_3.png`,
-        frames: 1,
-        fps: 5,
-        loop: false,
-        heightMult: 1.0,
-        image: new Image(),
-        loaded: false
-      },
-      hurt: {
-        src: `${basePath}Hurt.png`,
-        frames: 2,
-        fps: 10,
-        loop: false,
-        heightMult: 1.0,
-        image: new Image(),
-        loaded: false
-      },
-      dead: {
-        src: `${basePath}Dead.png`,
-        frames: 4,
-        fps: 8,
-        loop: false,
-        heightMult: 1.0,
-        image: new Image(),
-        loaded: false
+    function createAnimSet(basePath, configs) {
+      const set = {};
+      for (const [key, cfg] of Object.entries(configs)) {
+        set[key] = {
+          src: `${basePath}${cfg.file}`,
+          frames: cfg.frames,
+          fps: cfg.fps,
+          loop: cfg.loop,
+          heightMult: cfg.heightMult ?? 1.0,
+          image: new Image(),
+          loaded: false
+        };
       }
-    };
+      return set;
+    }
+
+    const samuraiAnims = createAnimSet(samuraiBasePath, {
+      idle: { file: 'Idle.png', frames: 3, fps: 4, loop: true, heightMult: 1.0 },
+      walk: { file: 'Walk.png', frames: 8, fps: 8, loop: true, heightMult: 0.8 },
+      run: { file: 'Run.png', frames: 8, fps: 14, loop: true, heightMult: 0.8 },
+      jump: { file: 'Jump.png', frames: 4, fps: 10, loop: true, heightMult: 1.0 },
+      attack0: { file: 'Attack_1.png', frames: 4, fps: 10, loop: false, heightMult: 1.0 },
+      attack1: { file: 'Attack_2.png', frames: 1, fps: 5, loop: false, heightMult: 1.0 },
+      attack2: { file: 'Attack_3.png', frames: 1, fps: 5, loop: false, heightMult: 1.0 },
+      hurt: { file: 'Hurt.png', frames: 2, fps: 10, loop: false, heightMult: 1.0 },
+      dead: { file: 'Dead.png', frames: 4, fps: 8, loop: false, heightMult: 1.0 }
+    });
+
+    const enemyAnims = createAnimSet(enemyBasePath, {
+      idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.0 },
+      walk: { file: 'Walk.png', frames: 6, fps: 8, loop: true, heightMult: 0.9 },
+      attack: { file: 'Attack.png', frames: 4, fps: 10, loop: false, heightMult: 1.0 },
+      hurt: { file: 'Hurt.png', frames: 2, fps: 10, loop: false, heightMult: 1.0 },
+      dead: { file: 'Dead.png', frames: 4, fps: 8, loop: false, heightMult: 1.0 }
+    });
 
     const groundY = 390;
     const anchor = { x: 260, y: groundY };
@@ -139,24 +91,16 @@
     const gravity = 1100;
     const jumpForce = 480;
     const COMBO_RESET_DELAY = 700;
-    const RUN_HOLD_DELAY = 500; // Tempo (ms) segurando A/D ou setas para virar run
+    const RUN_HOLD_DELAY = 500;
 
     let vy = 0;
     let isGrounded = true;
     let hp = 100;
+    let invulnTimer = 0;
 
     let holdMoveTimer = 0;
     let isAutoRunning = false;
     let lastMoveDir = 0;
-
-    const target = {
-      x: 560,
-      y: 265,
-      w: 54,
-      h: 125,
-      hitFlash: 0,
-      hits: 0
-    };
 
     let facing = 1; // 1 = direita, -1 = esquerda
     let currentState = 'idle'; // 'idle' | 'attack' | 'hurt' | 'dead'
@@ -173,6 +117,68 @@
 
     const keys = { left: false, right: false, run: false };
 
+    const enemy = {
+      x: 560,
+      y: groundY,
+      w: 54,
+      h: 125,
+      hp: 120,
+      maxHp: 120,
+      facing: -1,
+      patrolMinX: 430,
+      patrolMaxX: 700,
+      patrolDir: -1,
+      patrolSpeed: 85,
+      chaseSpeed: 155,
+      aggroRange: 270,
+      attackRange: 68,
+      windupDuration: 0.35,
+      attackCooldown: 1.15,
+      windupTimer: 0,
+      cooldownTimer: 0,
+      aiState: 'patrol', // 'patrol' | 'chase' | 'windup' | 'attack' | 'hurt' | 'dead'
+      animKey: 'walk',
+      prevAnimKey: 'walk',
+      frameIndex: 0,
+      elapsed: 0,
+      hitFlash: 0,
+      hitsTaken: 0,
+      attackHitApplied: false,
+      knockbackVx: 0
+    };
+
+    function createInitialEnemy() {
+      return {
+        x: 560,
+        y: groundY,
+        w: 54,
+        h: 125,
+        hp: 120,
+        maxHp: 120,
+        facing: -1,
+        patrolMinX: 430,
+        patrolMaxX: 700,
+        patrolDir: -1,
+        patrolSpeed: 85,
+        chaseSpeed: 155,
+        aggroRange: 270,
+        attackRange: 68,
+        windupDuration: 0.35,
+        attackCooldown: 1.15,
+        windupTimer: 0,
+        cooldownTimer: 0,
+        aiState: 'patrol',
+        animKey: 'walk',
+        prevAnimKey: 'walk',
+        frameIndex: 0,
+        elapsed: 0,
+        hitFlash: 0,
+        hitsTaken: 0,
+        attackHitApplied: false,
+        knockbackVx: 0
+      };
+    }
+
     function isRunningNow(dirX) {
       return isGrounded && dirX !== 0 && currentState === 'idle' && (keys.run || isAutoRunning);
     }
@@ -186,10 +192,10 @@
       return 'idle';
     }
 
-    function getDrawDimensions(anim) {
+    function getDrawDimensions(anim, baseH = targetHeight) {
       const frameW = anim.image.width / anim.frames;
       const frameH = anim.image.height;
-      const drawH = targetHeight * (anim.heightMult || 1);
+      const drawH = baseH * (anim.heightMult || 1);
       const scale = drawH / frameH;
       const drawW = frameW * scale;
       return { frameW, frameH, drawW, drawH };
@@ -220,25 +226,56 @@
       }
     }
 
-    function takeDamage(amount = 25) {
-      if (currentState === 'dead') return;
+    function takeDamage(amount = 20, knockbackDir = 0) {
+      if (currentState === 'dead' || invulnTimer > 0) return;
+
       hp = Math.max(0, hp - amount);
+      invulnTimer = 0.55;
       nextAttackQueued = false;
       comboStep = 0;
       frameIndex = 0;
       elapsed = 0;
       holdMoveTimer = 0;
       isAutoRunning = false;
+
+      if (knockbackDir !== 0) {
+        anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x + knockbackDir * 24));
+      }
+
       currentState = hp === 0 ? 'dead' : 'hurt';
+    }
+
+    function damageEnemy(amount, hitDir) {
+      if (enemy.aiState === 'dead') return;
+
+      enemy.hp = Math.max(0, enemy.hp - amount);
+      enemy.hitsTaken++;
+      enemy.hitFlash = 0.18;
+      enemy.windupTimer = 0;
+      enemy.attackHitApplied = false;
+      enemy.knockbackVx = hitDir * 190;
+      enemy.frameIndex = 0;
+      enemy.elapsed = 0;
+
+      if (enemy.hp === 0) {
+        enemy.aiState = 'dead';
+        enemy.animKey = 'dead';
+      } else {
+        enemy.aiState = 'hurt';
+        enemy.animKey = 'hurt';
+      }
     }
 
     function resetCharacter() {
       hp = 100;
+      invulnTimer = 0;
       anchor.x = 260;
       anchor.y = groundY;
       vy = 0;
       isGrounded = true;
+      facing = 1;
       currentState = 'idle';
+      prevAnimKey = 'idle';
       comboStep = 0;
       nextAttackQueued = false;
       comboResetTimer = 0;
@@ -247,36 +284,21 @@
       lastMoveDir = 0;
       frameIndex = 0;
       elapsed = 0;
-      target.hits = 0;
-      target.hitFlash = 0;
+      attackHitApplied = false;
+      Object.assign(enemy, createInitialEnemy());
     }
 
-    function fallbackLoop(timestamp) {
-      if (!lastTimestamp) lastTimestamp = timestamp;
-      const dt = (timestamp - lastTimestamp) / 1000;
-      const dtMs = timestamp - lastTimestamp;
-      lastTimestamp = timestamp;
-      updateAndRender(dt, dtMs, true);
-      requestAnimationFrame(fallbackLoop);
+    function loadAnimSet(animSet) {
+      for (const anim of Object.values(animSet)) {
+        anim.image.src = anim.src;
+        anim.image.onload = () => {
+          anim.loaded = true;
+        };
+      }
     }
 
-    let loadedCount = 0;
-    const totalSheets = Object.keys(animations).length;
-
-    for (const key of Object.keys(animations)) {
-      const anim = animations[key];
-      anim.image.src = anim.src;
-      anim.image.onload = () => {
-        anim.loaded = true;
-        loadedCount++;
-        if (loadedCount >= 1) {
-          requestAnimationFrame(loop);
-        }
-      };
-      anim.image.onerror = () => {
-        if (!lastTimestamp) requestAnimationFrame(fallbackLoop);
-      };
-    }
+    loadAnimSet(samuraiAnims);
+    loadAnimSet(enemyAnims);
 
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
@@ -296,7 +318,7 @@
       }
 
       if (e.code === 'KeyK') {
-        takeDamage(25);
+        takeDamage(20, -facing);
       }
 
       if (e.code === 'KeyR') {
@@ -316,30 +338,61 @@
 
     canvas.addEventListener('click', triggerAttack);
 
-function getSwordHitbox() {
-  if (currentState !== 'attack') return null;
+    function getSwordHitbox() {
+      if (currentState !== 'attack') return null;
 
-  const animKey = `attack${comboStep}`;
-  const anim = animations[animKey];
-  const minFrame = anim && anim.frames <= 1 ? 0 : 1;
-  if (frameIndex < minFrame) return null;
+      const animKey = `attack${comboStep}`;
+      const anim = samuraiAnims[animKey];
+      const minFrame = anim && anim.frames <= 1 ? 0 : 1;
+      if (frameIndex < minFrame) return null;
 
-  const configs = [
-    { reach: 70, h: 100, yOffset: -110 },
-    { reach: 70, h: 50, yOffset: -55 },
-    { reach: 40, h: 120, yOffset: -110 }
-  ];
-  const cfg = configs[comboStep] || configs[0];
+      const configs = [
+        { reach: 70, h: 100, yOffset: -110 },
+        { reach: 70, h: 50, yOffset: -55 },
+        { reach: 40, h: 120, yOffset: -110 }
+      ];
+      const cfg = configs[comboStep] || configs[0];
 
-  const boxW = cfg.reach;
-  const boxH = cfg.h;
-  const boxY = anchor.y + cfg.yOffset;
-  const boxX = facing === 1
-    ? anchor.x + 12
-    : anchor.x - 12 - boxW;
+      const boxW = cfg.reach;
+      const boxH = cfg.h;
+      const boxY = anchor.y + cfg.yOffset;
+      const boxX = facing === 1
+        ? anchor.x + 12
+        : anchor.x - 12 - boxW;
 
-  return { x: boxX, y: boxY, w: boxW, h: boxH };
-}
+      return { x: boxX, y: boxY, w: boxW, h: boxH };
+    }
+
+    function getPlayerHurtbox() {
+      return {
+        x: anchor.x - 24,
+        y: anchor.y - 125,
+        w: 48,
+        h: 125
+      };
+    }
+
+    function getEnemyHurtbox() {
+      return {
+        x: enemy.x - enemy.w / 2,
+        y: enemy.y - enemy.h,
+        w: enemy.w,
+        h: enemy.h
+      };
+    }
+
+    function getEnemyAttackHitbox() {
+      if (enemy.aiState !== 'attack' || enemy.frameIndex < 1) return null;
+
+      const boxW = 64;
+      const boxH = 85;
+      const boxY = enemy.y - 100;
+      const boxX = enemy.facing === 1
+        ? enemy.x + 10
+        : enemy.x - 10 - boxW;
+
+      return { x: boxX, y: boxY, w: boxW, h: boxH };
+    }
 
     function rectsOverlap(a, b) {
       return (
@@ -348,6 +401,115 @@ function getSwordHitbox() {
         a.y < b.y + b.h &&
         a.y + a.h > b.y
       );
+    }
+
+    function updateEnemyAI(dt, dtMs) {
+      if (enemy.hitFlash > 0) {
+        enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+      }
+      if (enemy.cooldownTimer > 0) {
+        enemy.cooldownTimer = Math.max(0, enemy.cooldownTimer - dt);
+      }
+
+      if (Math.abs(enemy.knockbackVx) > 1) {
+        enemy.x += enemy.knockbackVx * dt;
+        enemy.knockbackVx *= Math.pow(0.001, dt);
+        enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
+      } else {
+        enemy.knockbackVx = 0;
+      }
+
+      if (enemy.aiState === 'dead') {
+        enemy.animKey = 'dead';
+      } else if (enemy.aiState === 'hurt') {
+        enemy.animKey = 'hurt';
+      } else {
+        const dx = anchor.x - enemy.x;
+        const dist = Math.abs(dx);
+        const samuraiAlive = currentState !== 'dead';
+
+        if (enemy.aiState === 'windup') {
+          enemy.animKey = 'idle';
+          if (dist > 10) enemy.facing = dx > 0 ? 1 : -1;
+          enemy.windupTimer -= dt;
+          if (enemy.windupTimer <= 0) {
+            enemy.aiState = 'attack';
+            enemy.animKey = 'attack';
+            enemy.frameIndex = 0;
+            enemy.elapsed = 0;
+            enemy.attackHitApplied = false;
+            enemy.cooldownTimer = enemy.attackCooldown;
+          }
+        } else if (enemy.aiState === 'attack') {
+          enemy.animKey = 'attack';
+        } else if (samuraiAlive && dist <= enemy.attackRange && enemy.cooldownTimer <= 0) {
+          enemy.facing = dx >= 0 ? 1 : -1;
+          enemy.aiState = 'windup';
+          enemy.windupTimer = enemy.windupDuration;
+          enemy.animKey = 'idle';
+        } else if (samuraiAlive && dist <= enemy.aggroRange) {
+          enemy.aiState = 'chase';
+          enemy.animKey = 'walk';
+          const moveDir = dx >= 0 ? 1 : -1;
+          enemy.facing = moveDir;
+          if (dist > enemy.attackRange * 0.75) {
+            enemy.x += moveDir * enemy.chaseSpeed * dt;
+          }
+        } else {
+          enemy.aiState = 'patrol';
+          enemy.animKey = 'walk';
+          enemy.facing = enemy.patrolDir;
+          enemy.x += enemy.patrolDir * enemy.patrolSpeed * dt;
+
+          if (enemy.x <= enemy.patrolMinX) {
+            enemy.x = enemy.patrolMinX;
+            enemy.patrolDir = 1;
+          } else if (enemy.x >= enemy.patrolMaxX) {
+            enemy.x = enemy.patrolMaxX;
+            enemy.patrolDir = -1;
+          }
+        }
+
+        enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
+      }
+
+      if (enemy.animKey !== enemy.prevAnimKey) {
+        enemy.frameIndex = 0;
+        enemy.elapsed = 0;
+        enemy.prevAnimKey = enemy.animKey;
+      }
+
+      const anim = enemyAnims[enemy.animKey] || enemyAnims.idle;
+      const frameDuration = 1000 / anim.fps;
+      enemy.elapsed += dtMs;
+
+      if (enemy.elapsed >= frameDuration) {
+        enemy.elapsed -= frameDuration;
+        if (enemy.frameIndex < anim.frames - 1) {
+          enemy.frameIndex++;
+        } else if (anim.loop) {
+          enemy.frameIndex = 0;
+        } else if (enemy.aiState === 'attack') {
+          enemy.aiState = 'chase';
+          enemy.animKey = 'walk';
+          enemy.frameIndex = 0;
+          enemy.elapsed = 0;
+          enemy.attackHitApplied = false;
+        } else if (enemy.aiState === 'hurt') {
+          enemy.aiState = 'chase';
+          enemy.animKey = 'walk';
+          enemy.frameIndex = 0;
+          enemy.elapsed = 0;
+        } else if (enemy.aiState === 'dead') {
+          enemy.frameIndex = anim.frames - 1;
+        }
+      }
+
+      const enemyHitbox = getEnemyAttackHitbox();
+      if (enemyHitbox && !enemy.attackHitApplied && rectsOverlap(enemyHitbox, getPlayerHurtbox())) {
+        enemy.attackHitApplied = true;
+        takeDamage(15, enemy.facing);
+      }
     }
 
     function drawBackground() {
@@ -380,22 +542,61 @@ function getSwordHitbox() {
       ctx.stroke();
     }
 
-    function drawTarget() {
-      ctx.save();
-      ctx.fillStyle = target.hitFlash > 0 ? '#fca5a5' : '#9ca3af';
-      ctx.fillRect(target.x, target.y, target.w, target.h);
+    function drawEnemy() {
+      const anim = enemyAnims[enemy.animKey] || enemyAnims.idle;
+      const useSprite = anim.loaded && anim.image.width > 0;
 
-      ctx.beginPath();
-      ctx.arc(target.x + target.w / 2, target.y - 18, 18, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.save();
+      ctx.translate(enemy.x, enemy.y);
+      ctx.scale(enemy.facing, 1);
+
+      if (useSprite) {
+        const { frameW, frameH, drawW, drawH } = getDrawDimensions(anim, enemy.h);
+        ctx.drawImage(
+          anim.image,
+          enemy.frameIndex * frameW, 0, frameW, frameH,
+          -drawW / 2, -drawH, drawW, drawH
+        );
+      } else {
+        let color = '#9ca3af';
+        if (enemy.hitFlash > 0) color = '#fca5a5';
+        else if (enemy.aiState === 'dead') color = '#18181b';
+        else if (enemy.aiState === 'hurt') color = '#f43f5e';
+        else if (enemy.aiState === 'windup') color = '#facc15';
+        else if (enemy.aiState === 'attack') color = '#dc2626';
+        else if (enemy.aiState === 'chase') color = '#fb923c';
+
+        ctx.fillStyle = color;
+        ctx.fillRect(-enemy.w / 2, -enemy.h, enemy.w, enemy.h);
+        ctx.beginPath();
+        ctx.arc(0, -enemy.h - 18, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const barW = 64;
+      const barH = 7;
+      const barX = enemy.x - barW / 2;
+      const barY = enemy.y - enemy.h - 46;
+      const hpRatio = Math.max(0, enemy.hp / enemy.maxHp);
+
+      ctx.fillStyle = 'rgba(24, 24, 27, 0.8)';
+      ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(barX, barY, barW * hpRatio, barH);
 
       ctx.fillStyle = '#ffffff';
-      ctx.font = '13px sans-serif';
-      ctx.fillText(`Golpes: ${target.hits}`, target.x - 6, target.y - 46);
-      ctx.restore();
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`IA: ${enemy.aiState} (${enemy.hp})`, enemy.x, barY - 5);
+      ctx.textAlign = 'left';
     }
 
-    function updateAndRender(dt, dtMs, usePlaceholder = false) {
+    function updateAndRender(dt, dtMs) {
+      if (invulnTimer > 0) {
+        invulnTimer = Math.max(0, invulnTimer - dt);
+      }
+
       let dirX = 0;
       if (currentState !== 'dead' && currentState !== 'hurt') {
         if (keys.left) dirX -= 1;
@@ -451,7 +652,7 @@ function getSwordHitbox() {
         prevAnimKey = animKey;
       }
 
-      const anim = animations[animKey];
+      const anim = samuraiAnims[animKey];
       const frameDuration = 1000 / anim.fps;
 
       elapsed += dtMs;
@@ -481,28 +682,27 @@ function getSwordHitbox() {
         }
       }
 
-      if (target.hitFlash > 0) {
-        target.hitFlash = Math.max(0, target.hitFlash - dt);
+      const swordHitbox = getSwordHitbox();
+      if (swordHitbox && !attackHitApplied && rectsOverlap(swordHitbox, getEnemyHurtbox())) {
+        attackHitApplied = true;
+        const dmgByStep = [20, 25, 35];
+        damageEnemy(dmgByStep[comboStep] ?? 20, facing);
       }
 
-      const swordHitbox = getSwordHitbox();
-      if (swordHitbox && !attackHitApplied && rectsOverlap(swordHitbox, target)) {
-        attackHitApplied = true;
-        target.hits++;
-        target.hitFlash = 0.18;
-      }
+      updateEnemyAI(dt, dtMs);
 
       drawBackground();
-      drawTarget();
+      drawEnemy();
 
-      if (!usePlaceholder && anim.loaded && anim.image.width > 0) {
-        const { frameW, frameH, drawW, drawH } = getDrawDimensions(anim);
+      const samuraiAnim = samuraiAnims[animKey];
+      if (samuraiAnim.loaded && samuraiAnim.image.width > 0) {
+        const { frameW, frameH, drawW, drawH } = getDrawDimensions(samuraiAnim);
 
         ctx.save();
         ctx.translate(anchor.x, anchor.y);
         ctx.scale(facing, 1);
         ctx.drawImage(
-          anim.image,
+          samuraiAnim.image,
           frameIndex * frameW, 0, frameW, frameH,
           -drawW / 2, -drawH, drawW, drawH
         );
@@ -524,15 +724,24 @@ function getSwordHitbox() {
       }
 
       if (showHitboxes) {
+        const enemyBox = getEnemyHurtbox();
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 2;
-        ctx.strokeRect(target.x, target.y, target.w, target.h);
+        ctx.strokeRect(enemyBox.x, enemyBox.y, enemyBox.w, enemyBox.h);
 
         if (swordHitbox) {
           ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
           ctx.strokeStyle = '#ef4444';
           ctx.fillRect(swordHitbox.x, swordHitbox.y, swordHitbox.w, swordHitbox.h);
           ctx.strokeRect(swordHitbox.x, swordHitbox.y, swordHitbox.w, swordHitbox.h);
+        }
+
+        const enemyAtkBox = getEnemyAttackHitbox();
+        if (enemyAtkBox) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+          ctx.strokeStyle = '#facc15';
+          ctx.fillRect(enemyAtkBox.x, enemyAtkBox.y, enemyAtkBox.w, enemyAtkBox.h);
+          ctx.strokeRect(enemyAtkBox.x, enemyAtkBox.y, enemyAtkBox.w, enemyAtkBox.h);
         }
       }
 
@@ -547,12 +756,14 @@ function getSwordHitbox() {
 
     function loop(timestamp) {
       if (!lastTimestamp) lastTimestamp = timestamp;
-      const dt = (timestamp - lastTimestamp) / 1000;
-      const dtMs = timestamp - lastTimestamp;
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      const dtMs = Math.min(50, timestamp - lastTimestamp);
       lastTimestamp = timestamp;
-      updateAndRender(dt, dtMs, false);
+      updateAndRender(dt, dtMs);
       requestAnimationFrame(loop);
     }
+
+    requestAnimationFrame(loop);
   </script>
 </body>
 </html>
