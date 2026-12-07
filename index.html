@@ -316,25 +316,30 @@
 
     canvas.addEventListener('click', triggerAttack);
 
-    function getSwordHitbox() {
-      if (currentState !== 'attack' || frameIndex < 1) return null;
+function getSwordHitbox() {
+  if (currentState !== 'attack') return null;
 
-      const configs = [
-        { reach: 70, h: 100, yOffset: -110 },
-        { reach: 70, h: 50, yOffset: -55 },
-        { reach: 40, h: 120, yOffset: -110 }
-      ];
-      const cfg = configs[comboStep] || configs[0];
+  const animKey = `attack${comboStep}`;
+  const anim = animations[animKey];
+  const minFrame = anim && anim.frames <= 1 ? 0 : 1;
+  if (frameIndex < minFrame) return null;
 
-      const boxW = cfg.reach;
-      const boxH = cfg.h;
-      const boxY = anchor.y + cfg.yOffset;
-      const boxX = facing === 1
-        ? anchor.x + 12
-        : anchor.x - 12 - boxW;
+  const configs = [
+    { reach: 70, h: 100, yOffset: -110 },
+    { reach: 70, h: 50, yOffset: -55 },
+    { reach: 40, h: 120, yOffset: -110 }
+  ];
+  const cfg = configs[comboStep] || configs[0];
 
-      return { x: boxX, y: boxY, w: boxW, h: boxH };
-    }
+  const boxW = cfg.reach;
+  const boxH = cfg.h;
+  const boxY = anchor.y + cfg.yOffset;
+  const boxX = facing === 1
+    ? anchor.x + 12
+    : anchor.x - 12 - boxW;
+
+  return { x: boxX, y: boxY, w: boxW, h: boxH };
+}
 
     function rectsOverlap(a, b) {
       return (
