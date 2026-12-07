@@ -108,7 +108,7 @@
     let comboStep = 0;
     let nextAttackQueued = false;
     let comboResetTimer = 0;
-    let playerAttackEndWindow = 0; // janela curta após o samurai terminar ataque para punição
+    let playerAttackEndWindow = 0;
 
     let frameIndex = 0;
     let elapsed = 0;
@@ -134,17 +134,19 @@
         chaseSpeed: 185,
         aggroRange: 340,
         attackRange: 72,
-        windupDuration: 0.2,
-        attackCooldown: 0.55,
+        windupDuration: 0.22,
+        attackCooldown: 0.65,
         windupTimer: 0,
         cooldownTimer: 0,
-        retreatSpeed: 175,
-        preferredRange: 62,
+        retreatSpeed: 165,
+        retreatTimer: 0,
+        preferredRange: 60,
         recoverDuration: 0.45,
         recoverTimer: 0,
+        decisionLockTimer: 0,
         attackVariant: 'normal', // 'normal' | 'heavy'
         mindset: 'balanced', // 'balanced' | 'aggressive' | 'cautious'
-        mindsetTimer: 2.2,
+        mindsetTimer: 2.4,
         poise: 45,
         maxPoise: 45,
         poiseRegenDelay: 1.1,
@@ -152,7 +154,7 @@
         evadeCooldown: 0,
         evadeTimer: 0,
         evadeDir: -1,
-        evadeSpeed: 420,
+        evadeSpeed: 380,
         aiState: 'patrol', // 'patrol' | 'approach' | 'retreat' | 'evade' | 'windup' | 'attack' | 'recover' | 'hurt' | 'dead'
         animKey: 'walk',
         prevAnimKey: 'walk',
@@ -239,7 +241,7 @@
       enemy.hp = Math.max(0, enemy.hp - amount);
       enemy.hitsTaken++;
       enemy.hitFlash = 0.16;
-      enemy.knockbackVx = hitDir * (stepUsed === 2 ? 230 : 120);
+      enemy.knockbackVx = hitDir * (stepUsed === 2 ? 220 : 110);
       enemy.poiseRegenTimer = enemy.poiseRegenDelay;
 
       const poiseDamage = stepUsed === 2 ? 45 : (stepUsed === 1 ? 22 : 16);
@@ -253,10 +255,11 @@
         return;
       }
 
-      // Só entra em 'hurt' e interrompe ação se quebrar a postura (poise <= 0)
       if (enemy.poise <= 0) {
         enemy.poise = enemy.maxPoise;
         enemy.windupTimer = 0;
+        enemy.retreatTimer = 0;
+        enemy.decisionLockTimer = 0;
         enemy.attackHitApplied = false;
         enemy.aiState = 'hurt';
         enemy.animKey = 'hurt';
@@ -409,16 +412,16 @@
       if (enemy.mindsetTimer > 0) return;
 
       const hpRatio = enemy.hp / enemy.maxHp;
-      if (hpRatio < 0.35 && Math.random() < 0.55) {
+      if (hpRatio < 0.35 && Math.random() < 0.5) {
         enemy.mindset = 'cautious';
-        enemy.mindsetTimer = 2.0;
-      } else if (dist > 140 && Math.random() < 0.6) {
+        enemy.mindsetTimer = 2.2;
+      } else if (dist > 150 && Math.random() < 0.6) {
         enemy.mindset = 'aggressive';
         enemy.mindsetTimer = 2.4;
       } else {
         const pool = ['balanced', 'aggressive', 'cautious'];
         enemy.mindset = pool[Math.floor(Math.random() * pool.length)];
-        enemy.mindsetTimer = 1.8 + Math.random() * 1.4;
+        enemy.mindsetTimer = 2.0 + Math.random() * 1.2;
       }
     }
 
@@ -426,23 +429,34 @@
       enemy.facing = dirToPlayer;
       enemy.attackVariant = forceHeavy || Math.random() < 0.35 ? 'heavy' : 'normal';
       enemy.windupTimer = enemy.attackVariant === 'heavy'
-        ? enemy.windupDuration * 1.4
+        ? enemy.windupDuration * 1.35
         : enemy.windupDuration * 0.85;
+      enemy.retreatTimer = 0;
+      enemy.decisionLockTimer = 0;
       enemy.aiState = 'windup';
       enemy.animKey = 'idle';
     }
 
     function triggerEnemyEvade(dirToPlayer) {
-      // Escolhe direção de fuga longe das bordas da arena
       let evadeDir = -dirToPlayer;
-      if (enemy.x < 170) evadeDir = 1;
-      else if (enemy.x > canvas.width - 110) evadeDir = -1;
+      if (enemy.x < 180) evadeDir = 1;
+      else if (enemy.x > canvas.width - 120) evadeDir = -1;
 
       enemy.facing = dirToPlayer;
       enemy.evadeDir = evadeDir;
-      enemy.evadeTimer = 0.18;
-      enemy.evadeCooldown = 1.35;
+      enemy.evadeTimer = 0.24;
+      enemy.evadeCooldown = 2.6;
+      enemy.retreatTimer = 0;
+      enemy.decisionLockTimer = 0.28;
       enemy.aiState = 'evade';
+      enemy.animKey = 'walk';
+    }
+
+    function startEnemyRetreat(dirToPlayer) {
+      enemy.facing = dirToPlayer;
+      enemy.retreatTimer = 0.35;
+      enemy.decisionLockTimer = 0.35;
+      enemy.aiState = 'retreat';
       enemy.animKey = 'walk';
     }
 
@@ -456,49 +470,43 @@
         return 'patrol';
       }
 
-      // 1. Esquiva rápida se o samurai pressiona de perto e o inimigo tem cooldown livre
+      // 1. Esquiva com cooldown maior para evitar ficar repetindo
       if (
         enemy.evadeCooldown <= 0 &&
-        dist < 105 &&
-        (samuraiAttacking || (enemy.mindset === 'cautious' && Math.random() < 0.08))
+        dist < 95 &&
+        samuraiAttacking &&
+        Math.random() < 0.35
       ) {
         triggerEnemyEvade(dirToPlayer);
         return 'evade';
       }
 
-      // 2. Punição imediata se o samurai errou/terminou golpe ou está caindo perto
-      if (samuraiPunishable && dist <= enemy.attackRange + 14 && enemy.cooldownTimer <= 0) {
+      // 2. Punição quando o samurai termina golpe ou está caindo perto
+      if (samuraiPunishable && dist <= enemy.attackRange + 12 && enemy.cooldownTimer <= 0) {
         startEnemyWindup(dirToPlayer, enemy.mindset === 'aggressive');
         return 'windup';
       }
 
-      // 3. Ataque normal dentro do alcance
+      // 3. Ataque quando dentro do alcance e cooldown livre
       if (dist <= enemy.attackRange && enemy.cooldownTimer <= 0) {
         const heavyChance = enemy.mindset === 'aggressive' ? 0.5 : 0.25;
         startEnemyWindup(dirToPlayer, Math.random() < heavyChance);
         return 'windup';
       }
 
-      // 4. Se o samurai ataca e está perto, mas o inimigo não vai esquivar, recua com cautela
-      if (samuraiAttacking && dist < 115 && enemy.mindset !== 'aggressive' && Math.random() < 0.65) {
-        enemy.facing = dirToPlayer;
+      // 4. Recuo com compromisso de tempo (não fica alternando a cada frame)
+      if (
+        enemy.retreatTimer <= 0 &&
+        samuraiAttacking &&
+        dist < 95 &&
+        enemy.mindset === 'cautious' &&
+        Math.random() < 0.45
+      ) {
+        startEnemyRetreat(dirToPlayer);
         return 'retreat';
       }
 
-      // 5. Espaçamento: em postura cautelosa com cooldown ativo, mantém distância
-      const desiredRange = enemy.mindset === 'aggressive'
-        ? enemy.attackRange * 0.85
-        : enemy.preferredRange;
-
-      if (dist < desiredRange * 0.75 && enemy.cooldownTimer > 0.15 && enemy.mindset !== 'aggressive') {
-        enemy.facing = dirToPlayer;
-        return 'retreat';
-      }
-
-      if (dist > desiredRange) {
-        return 'approach';
-      }
-
+      enemy.decisionLockTimer = 0.16;
       return 'approach';
     }
 
@@ -511,6 +519,12 @@
       }
       if (enemy.evadeCooldown > 0) {
         enemy.evadeCooldown = Math.max(0, enemy.evadeCooldown - dt);
+      }
+      if (enemy.retreatTimer > 0) {
+        enemy.retreatTimer = Math.max(0, enemy.retreatTimer - dt);
+      }
+      if (enemy.decisionLockTimer > 0) {
+        enemy.decisionLockTimer = Math.max(0, enemy.decisionLockTimer - dt);
       }
 
       if (enemy.poiseRegenTimer > 0) {
@@ -544,7 +558,8 @@
           enemy.x += enemy.evadeDir * enemy.evadeSpeed * dt;
           enemy.evadeTimer -= dt;
           if (enemy.evadeTimer <= 0) {
-            enemy.aiState = decideEnemyTactic(dx, Math.abs(anchor.x - enemy.x));
+            enemy.aiState = 'approach';
+            enemy.decisionLockTimer = 0.2;
           }
         } else if (enemy.aiState === 'windup') {
           enemy.animKey = 'idle';
@@ -569,23 +584,33 @@
           if (enemy.recoverTimer <= 0) {
             enemy.aiState = decideEnemyTactic(dx, dist);
           }
+        } else if (enemy.aiState === 'retreat' && enemy.retreatTimer > 0) {
+          enemy.animKey = 'walk';
+          enemy.facing = dirToPlayer;
+          enemy.x -= dirToPlayer * enemy.retreatSpeed * dt;
+          if (enemy.x <= 125 || enemy.x >= canvas.width - 65) {
+            enemy.retreatTimer = 0;
+            enemy.aiState = 'approach';
+          }
         } else {
-          const chosen = decideEnemyTactic(dx, dist);
-          if (enemy.aiState !== 'windup' && enemy.aiState !== 'evade') {
-            enemy.aiState = chosen;
+          // Só muda de decisão quando o lock expira ou quando já pode atacar
+          const canAttackNow = dist <= enemy.attackRange && enemy.cooldownTimer <= 0;
+          if (enemy.decisionLockTimer <= 0 || canAttackNow) {
+            const chosen = decideEnemyTactic(dx, dist);
+            if (enemy.aiState !== 'windup' && enemy.aiState !== 'evade' && enemy.aiState !== 'retreat') {
+              enemy.aiState = chosen;
+            }
           }
 
           if (enemy.aiState === 'approach') {
             enemy.animKey = 'walk';
             enemy.facing = dirToPlayer;
-            const speedMult = enemy.mindset === 'aggressive' ? 1.22 : 1.0;
-            if (dist > enemy.preferredRange * 0.7) {
+            const speedMult = enemy.mindset === 'aggressive' ? 1.18 : 1.0;
+            if (dist > enemy.preferredRange * 0.75) {
               enemy.x += dirToPlayer * enemy.chaseSpeed * speedMult * dt;
+            } else {
+              enemy.animKey = 'idle';
             }
-          } else if (enemy.aiState === 'retreat') {
-            enemy.animKey = 'walk';
-            enemy.facing = dirToPlayer;
-            enemy.x -= dirToPlayer * enemy.retreatSpeed * dt;
           } else if (enemy.aiState === 'patrol') {
             enemy.animKey = 'walk';
             enemy.facing = enemy.patrolDir;
@@ -632,12 +657,12 @@
         } else if (enemy.aiState === 'hurt') {
           const dx = anchor.x - enemy.x;
           const dist = Math.abs(dx);
-          // Após sair do stunlock, tem chance de contra-atacar rápido se estiver perto
-          if (dist <= enemy.attackRange + 8 && enemy.cooldownTimer <= 0.15 && Math.random() < 0.55) {
+          if (dist <= enemy.attackRange + 8 && enemy.cooldownTimer <= 0.15 && Math.random() < 0.45) {
             enemy.cooldownTimer = 0;
             startEnemyWindup(dx >= 0 ? 1 : -1, false);
           } else {
-            enemy.aiState = decideEnemyTactic(dx, dist);
+            enemy.aiState = 'approach';
+            enemy.decisionLockTimer = 0.22;
             enemy.animKey = 'walk';
           }
           enemy.frameIndex = 0;
