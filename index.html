@@ -108,6 +108,7 @@
     let comboStep = 0;
     let nextAttackQueued = false;
     let comboResetTimer = 0;
+    let playerAttackEndWindow = 0; // janela curta após o samurai terminar ataque para punição
 
     let frameIndex = 0;
     let elapsed = 0;
@@ -123,26 +124,36 @@
         y: groundY,
         w: 54,
         h: 125,
-        hp: 120,
-        maxHp: 120,
+        hp: 140,
+        maxHp: 140,
         facing: -1,
         patrolMinX: 430,
         patrolMaxX: 700,
         patrolDir: -1,
-        patrolSpeed: 85,
-        chaseSpeed: 165,
-        aggroRange: 290,
-        attackRange: 68,
-        windupDuration: 0.22,
-        attackCooldown: 0.65,
+        patrolSpeed: 90,
+        chaseSpeed: 185,
+        aggroRange: 340,
+        attackRange: 72,
+        windupDuration: 0.2,
+        attackCooldown: 0.55,
         windupTimer: 0,
         cooldownTimer: 0,
-        retreatSpeed: 155,
-        preferredRange: 58,
-        recoverDuration: 0.7,
+        retreatSpeed: 175,
+        preferredRange: 62,
+        recoverDuration: 0.45,
         recoverTimer: 0,
         attackVariant: 'normal', // 'normal' | 'heavy'
-        aiState: 'patrol', // 'patrol' | 'approach' | 'retreat' | 'windup' | 'attack' | 'recover' | 'hurt' | 'dead'
+        mindset: 'balanced', // 'balanced' | 'aggressive' | 'cautious'
+        mindsetTimer: 2.2,
+        poise: 45,
+        maxPoise: 45,
+        poiseRegenDelay: 1.1,
+        poiseRegenTimer: 0,
+        evadeCooldown: 0,
+        evadeTimer: 0,
+        evadeDir: -1,
+        evadeSpeed: 420,
+        aiState: 'patrol', // 'patrol' | 'approach' | 'retreat' | 'evade' | 'windup' | 'attack' | 'recover' | 'hurt' | 'dead'
         animKey: 'walk',
         prevAnimKey: 'walk',
         frameIndex: 0,
@@ -222,24 +233,35 @@
       currentState = hp === 0 ? 'dead' : 'hurt';
     }
 
-    function damageEnemy(amount, hitDir) {
+    function damageEnemy(amount, hitDir, stepUsed = 0) {
       if (enemy.aiState === 'dead') return;
 
       enemy.hp = Math.max(0, enemy.hp - amount);
       enemy.hitsTaken++;
-      enemy.hitFlash = 0.18;
-      enemy.windupTimer = 0;
-      enemy.attackHitApplied = false;
-      enemy.knockbackVx = hitDir * 190;
-      enemy.frameIndex = 0;
-      enemy.elapsed = 0;
+      enemy.hitFlash = 0.16;
+      enemy.knockbackVx = hitDir * (stepUsed === 2 ? 230 : 120);
+      enemy.poiseRegenTimer = enemy.poiseRegenDelay;
+
+      const poiseDamage = stepUsed === 2 ? 45 : (stepUsed === 1 ? 22 : 16);
+      enemy.poise -= poiseDamage;
 
       if (enemy.hp === 0) {
         enemy.aiState = 'dead';
         enemy.animKey = 'dead';
-      } else {
+        enemy.frameIndex = 0;
+        enemy.elapsed = 0;
+        return;
+      }
+
+      // Só entra em 'hurt' e interrompe ação se quebrar a postura (poise <= 0)
+      if (enemy.poise <= 0) {
+        enemy.poise = enemy.maxPoise;
+        enemy.windupTimer = 0;
+        enemy.attackHitApplied = false;
         enemy.aiState = 'hurt';
         enemy.animKey = 'hurt';
+        enemy.frameIndex = 0;
+        enemy.elapsed = 0;
       }
     }
 
@@ -256,6 +278,7 @@
       comboStep = 0;
       nextAttackQueued = false;
       comboResetTimer = 0;
+      playerAttackEndWindow = 0;
       holdMoveTimer = 0;
       isAutoRunning = false;
       lastMoveDir = 0;
@@ -362,7 +385,7 @@
       if (enemy.aiState !== 'attack' || enemy.frameIndex < 1) return null;
 
       const isHeavy = enemy.attackVariant === 'heavy';
-      const boxW = isHeavy ? 82 : 64;
+      const boxW = isHeavy ? 84 : 66;
       const boxH = isHeavy ? 105 : 85;
       const boxY = enemy.y - (isHeavy ? 110 : 100);
       const boxX = enemy.facing === 1
@@ -381,34 +404,99 @@
       );
     }
 
+    function updateMindset(dt, dist) {
+      enemy.mindsetTimer -= dt;
+      if (enemy.mindsetTimer > 0) return;
+
+      const hpRatio = enemy.hp / enemy.maxHp;
+      if (hpRatio < 0.35 && Math.random() < 0.55) {
+        enemy.mindset = 'cautious';
+        enemy.mindsetTimer = 2.0;
+      } else if (dist > 140 && Math.random() < 0.6) {
+        enemy.mindset = 'aggressive';
+        enemy.mindsetTimer = 2.4;
+      } else {
+        const pool = ['balanced', 'aggressive', 'cautious'];
+        enemy.mindset = pool[Math.floor(Math.random() * pool.length)];
+        enemy.mindsetTimer = 1.8 + Math.random() * 1.4;
+      }
+    }
+
+    function startEnemyWindup(dirToPlayer, forceHeavy = false) {
+      enemy.facing = dirToPlayer;
+      enemy.attackVariant = forceHeavy || Math.random() < 0.35 ? 'heavy' : 'normal';
+      enemy.windupTimer = enemy.attackVariant === 'heavy'
+        ? enemy.windupDuration * 1.4
+        : enemy.windupDuration * 0.85;
+      enemy.aiState = 'windup';
+      enemy.animKey = 'idle';
+    }
+
+    function triggerEnemyEvade(dirToPlayer) {
+      // Escolhe direção de fuga longe das bordas da arena
+      let evadeDir = -dirToPlayer;
+      if (enemy.x < 170) evadeDir = 1;
+      else if (enemy.x > canvas.width - 110) evadeDir = -1;
+
+      enemy.facing = dirToPlayer;
+      enemy.evadeDir = evadeDir;
+      enemy.evadeTimer = 0.18;
+      enemy.evadeCooldown = 1.35;
+      enemy.aiState = 'evade';
+      enemy.animKey = 'walk';
+    }
+
     function decideEnemyTactic(dx, dist) {
       const samuraiAlive = currentState !== 'dead';
       const samuraiAttacking = currentState === 'attack';
+      const samuraiPunishable = playerAttackEndWindow > 0 || (!isGrounded && vy > 80);
       const dirToPlayer = dx >= 0 ? 1 : -1;
 
       if (!samuraiAlive || dist > enemy.aggroRange) {
         return 'patrol';
       }
 
-      if (samuraiAttacking && dist < 110 && Math.random() < 0.55) {
-        enemy.facing = dirToPlayer;
-        return 'retreat';
+      // 1. Esquiva rápida se o samurai pressiona de perto e o inimigo tem cooldown livre
+      if (
+        enemy.evadeCooldown <= 0 &&
+        dist < 105 &&
+        (samuraiAttacking || (enemy.mindset === 'cautious' && Math.random() < 0.08))
+      ) {
+        triggerEnemyEvade(dirToPlayer);
+        return 'evade';
       }
 
-      if (dist <= enemy.attackRange && enemy.cooldownTimer <= 0) {
-        enemy.facing = dirToPlayer;
-        enemy.attackVariant = (enemy.hitsTaken + Math.floor(Math.random() * 2)) % 3 === 0
-          ? 'heavy'
-          : 'normal';
-        enemy.windupTimer = enemy.attackVariant === 'heavy'
-          ? enemy.windupDuration * 1.45
-          : enemy.windupDuration * 0.85;
+      // 2. Punição imediata se o samurai errou/terminou golpe ou está caindo perto
+      if (samuraiPunishable && dist <= enemy.attackRange + 14 && enemy.cooldownTimer <= 0) {
+        startEnemyWindup(dirToPlayer, enemy.mindset === 'aggressive');
         return 'windup';
       }
 
-      if (dist < enemy.preferredRange * 0.8 && enemy.cooldownTimer > 0.25) {
+      // 3. Ataque normal dentro do alcance
+      if (dist <= enemy.attackRange && enemy.cooldownTimer <= 0) {
+        const heavyChance = enemy.mindset === 'aggressive' ? 0.5 : 0.25;
+        startEnemyWindup(dirToPlayer, Math.random() < heavyChance);
+        return 'windup';
+      }
+
+      // 4. Se o samurai ataca e está perto, mas o inimigo não vai esquivar, recua com cautela
+      if (samuraiAttacking && dist < 115 && enemy.mindset !== 'aggressive' && Math.random() < 0.65) {
         enemy.facing = dirToPlayer;
         return 'retreat';
+      }
+
+      // 5. Espaçamento: em postura cautelosa com cooldown ativo, mantém distância
+      const desiredRange = enemy.mindset === 'aggressive'
+        ? enemy.attackRange * 0.85
+        : enemy.preferredRange;
+
+      if (dist < desiredRange * 0.75 && enemy.cooldownTimer > 0.15 && enemy.mindset !== 'aggressive') {
+        enemy.facing = dirToPlayer;
+        return 'retreat';
+      }
+
+      if (dist > desiredRange) {
+        return 'approach';
       }
 
       return 'approach';
@@ -420,6 +508,15 @@
       }
       if (enemy.cooldownTimer > 0) {
         enemy.cooldownTimer = Math.max(0, enemy.cooldownTimer - dt);
+      }
+      if (enemy.evadeCooldown > 0) {
+        enemy.evadeCooldown = Math.max(0, enemy.evadeCooldown - dt);
+      }
+
+      if (enemy.poiseRegenTimer > 0) {
+        enemy.poiseRegenTimer = Math.max(0, enemy.poiseRegenTimer - dt);
+      } else if (enemy.poise < enemy.maxPoise && enemy.aiState !== 'hurt' && enemy.aiState !== 'dead') {
+        enemy.poise = Math.min(enemy.maxPoise, enemy.poise + 24 * dt);
       }
 
       if (Math.abs(enemy.knockbackVx) > 1) {
@@ -439,7 +536,17 @@
         const dist = Math.abs(dx);
         const dirToPlayer = dx >= 0 ? 1 : -1;
 
-        if (enemy.aiState === 'windup') {
+        updateMindset(dt, dist);
+
+        if (enemy.aiState === 'evade') {
+          enemy.animKey = 'walk';
+          enemy.facing = dirToPlayer;
+          enemy.x += enemy.evadeDir * enemy.evadeSpeed * dt;
+          enemy.evadeTimer -= dt;
+          if (enemy.evadeTimer <= 0) {
+            enemy.aiState = decideEnemyTactic(dx, Math.abs(anchor.x - enemy.x));
+          }
+        } else if (enemy.aiState === 'windup') {
           enemy.animKey = 'idle';
           if (dist > 10) enemy.facing = dirToPlayer;
           enemy.windupTimer -= dt;
@@ -450,7 +557,7 @@
             enemy.elapsed = 0;
             enemy.attackHitApplied = false;
             enemy.cooldownTimer = enemy.attackVariant === 'heavy'
-              ? enemy.attackCooldown * 1.35
+              ? enemy.attackCooldown * 1.25
               : enemy.attackCooldown;
           }
         } else if (enemy.aiState === 'attack') {
@@ -463,13 +570,17 @@
             enemy.aiState = decideEnemyTactic(dx, dist);
           }
         } else {
-          enemy.aiState = decideEnemyTactic(dx, dist);
+          const chosen = decideEnemyTactic(dx, dist);
+          if (enemy.aiState !== 'windup' && enemy.aiState !== 'evade') {
+            enemy.aiState = chosen;
+          }
 
           if (enemy.aiState === 'approach') {
             enemy.animKey = 'walk';
             enemy.facing = dirToPlayer;
-            if (dist > enemy.preferredRange) {
-              enemy.x += dirToPlayer * enemy.chaseSpeed * dt;
+            const speedMult = enemy.mindset === 'aggressive' ? 1.22 : 1.0;
+            if (dist > enemy.preferredRange * 0.7) {
+              enemy.x += dirToPlayer * enemy.chaseSpeed * speedMult * dt;
             }
           } else if (enemy.aiState === 'retreat') {
             enemy.animKey = 'walk';
@@ -511,16 +622,24 @@
           enemy.frameIndex = 0;
         } else if (enemy.aiState === 'attack') {
           enemy.aiState = 'recover';
-          enemy.recoverTimer = enemy.attackVariant === 'heavy'
-            ? enemy.recoverDuration * 1.25
+          enemy.recoverTimer = enemy.mindset === 'aggressive'
+            ? enemy.recoverDuration * 0.75
             : enemy.recoverDuration;
           enemy.animKey = 'idle';
           enemy.frameIndex = 0;
           enemy.elapsed = 0;
           enemy.attackHitApplied = false;
         } else if (enemy.aiState === 'hurt') {
-          enemy.aiState = decideEnemyTactic(anchor.x - enemy.x, Math.abs(anchor.x - enemy.x));
-          enemy.animKey = 'walk';
+          const dx = anchor.x - enemy.x;
+          const dist = Math.abs(dx);
+          // Após sair do stunlock, tem chance de contra-atacar rápido se estiver perto
+          if (dist <= enemy.attackRange + 8 && enemy.cooldownTimer <= 0.15 && Math.random() < 0.55) {
+            enemy.cooldownTimer = 0;
+            startEnemyWindup(dx >= 0 ? 1 : -1, false);
+          } else {
+            enemy.aiState = decideEnemyTactic(dx, dist);
+            enemy.animKey = 'walk';
+          }
           enemy.frameIndex = 0;
           enemy.elapsed = 0;
         } else if (enemy.aiState === 'dead') {
@@ -586,6 +705,7 @@
         if (enemy.hitFlash > 0) color = '#fca5a5';
         else if (enemy.aiState === 'dead') color = '#18181b';
         else if (enemy.aiState === 'hurt') color = '#f43f5e';
+        else if (enemy.aiState === 'evade') color = '#22d3ee';
         else if (enemy.aiState === 'windup') {
           color = enemy.attackVariant === 'heavy' ? '#f97316' : '#facc15';
         } else if (enemy.aiState === 'attack') color = '#dc2626';
@@ -601,16 +721,19 @@
       }
       ctx.restore();
 
-      const barW = 64;
+      const barW = 68;
       const barH = 7;
       const barX = enemy.x - barW / 2;
       const barY = enemy.y - enemy.h - 46;
       const hpRatio = Math.max(0, enemy.hp / enemy.maxHp);
+      const poiseRatio = Math.max(0, enemy.poise / enemy.maxPoise);
 
-      ctx.fillStyle = 'rgba(24, 24, 27, 0.8)';
-      ctx.fillRect(barX, barY, barW, barH);
+      ctx.fillStyle = 'rgba(24, 24, 27, 0.85)';
+      ctx.fillRect(barX, barY, barW, barH + 4);
       ctx.fillStyle = '#ef4444';
       ctx.fillRect(barX, barY, barW * hpRatio, barH);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(barX, barY + barH + 1, barW * poiseRatio, 3);
 
       ctx.fillStyle = '#ffffff';
       ctx.font = '12px sans-serif';
@@ -618,13 +741,20 @@
       const variantLabel = enemy.aiState === 'windup' || enemy.aiState === 'attack'
         ? ` [${enemy.attackVariant}]`
         : '';
-      ctx.fillText(`IA: ${enemy.aiState}${variantLabel} (${enemy.hp})`, enemy.x, barY - 5);
+      ctx.fillText(
+        `${enemy.mindset[0].toUpperCase()} | ${enemy.aiState}${variantLabel} (${enemy.hp})`,
+        enemy.x,
+        barY - 5
+      );
       ctx.textAlign = 'left';
     }
 
     function updateAndRender(dt, dtMs) {
       if (invulnTimer > 0) {
         invulnTimer = Math.max(0, invulnTimer - dt);
+      }
+      if (playerAttackEndWindow > 0) {
+        playerAttackEndWindow = Math.max(0, playerAttackEndWindow - dt);
       }
 
       let dirX = 0;
@@ -698,6 +828,7 @@
             startAttackStep(comboStep + 1);
           } else {
             currentState = 'idle';
+            playerAttackEndWindow = 0.35;
             frameIndex = 0;
             elapsed = 0;
             nextAttackQueued = false;
@@ -716,7 +847,7 @@
       if (swordHitbox && !attackHitApplied && rectsOverlap(swordHitbox, getEnemyHurtbox())) {
         attackHitApplied = true;
         const dmgByStep = [20, 25, 35];
-        damageEnemy(dmgByStep[comboStep] ?? 20, facing);
+        damageEnemy(dmgByStep[comboStep] ?? 20, facing, comboStep);
       }
 
       updateEnemyAI(dt, dtMs);
