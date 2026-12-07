@@ -332,6 +332,9 @@
     const btnOpenMenuEl = document.getElementById('btn-open-menu');
 
     let isMenuOpen = true;
+    if (startMenuEl) {
+      startMenuEl.classList.remove('hidden');
+    }
 
     const samuraiBasePath = './Assets/Samurai/';
     const enemyBasePath = './Assets/Enemy/';
@@ -517,4 +520,883 @@
       }
     }
 
-    function takeDamage(amount = 20, knockbackDir = 0
+    function takeDamage(amount = 20, knockbackDir = 0) {
+      if (currentState === 'dead' || invulnTimer > 0) return;
+
+      hp = Math.max(0, hp - amount);
+      invulnTimer = 0.55;
+      nextAttackQueued = false;
+      comboStep = 0;
+      frameIndex = 0;
+      elapsed = 0;
+      holdMoveTimer = 0;
+      isAutoRunning = false;
+
+      if (knockbackDir !== 0) {
+        anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x + knockbackDir * 24));
+      }
+
+      currentState = hp === 0 ? 'dead' : 'hurt';
+    }
+
+    function damageEnemy(amount, hitDir, stepUsed = 0) {
+      if (enemy.aiState === 'dead') return;
+
+      enemy.hp = Math.max(0, enemy.hp - amount);
+      enemy.hitsTaken++;
+      enemy.hitFlash = 0.16;
+      enemy.knockbackVx = hitDir * (stepUsed === 2 ? 220 : 110);
+      enemy.poiseRegenTimer = enemy.poiseRegenDelay;
+
+      const poiseDamage = stepUsed === 2 ? 45 : (stepUsed === 1 ? 22 : 16);
+      enemy.poise -= poiseDamage;
+
+      if (enemy.hp === 0) {
+        enemy.lungeVx = 0;
+        enemy.aiState = 'dead';
+        enemy.animKey = 'dead';
+        enemy.frameIndex = 0;
+        enemy.elapsed = 0;
+        return;
+      }
+
+      if (enemy.poise <= 0) {
+        enemy.poise = enemy.maxPoise;
+        enemy.windupTimer = 0;
+        enemy.retreatTimer = 0;
+        enemy.decisionLockTimer = 0;
+        enemy.lungeVx = 0;
+        enemy.attackHitApplied = false;
+        enemy.aiState = 'hurt';
+        enemy.animKey = 'hurt';
+        enemy.frameIndex = 0;
+        enemy.elapsed = 0;
+      }
+    }
+
+    function resetCharacter() {
+      hp = 100;
+      invulnTimer = 0;
+      anchor.x = 260;
+      anchor.y = groundY;
+      vy = 0;
+      isGrounded = true;
+      facing = 1;
+      currentState = 'idle';
+      prevAnimKey = 'idle';
+      comboStep = 0;
+      nextAttackQueued = false;
+      comboResetTimer = 0;
+      playerAttackEndWindow = 0;
+      holdMoveTimer = 0;
+      isAutoRunning = false;
+      lastMoveDir = 0;
+      frameIndex = 0;
+      elapsed = 0;
+      attackHitApplied = false;
+      Object.assign(enemy, createInitialEnemy());
+    }
+
+    function startGame() {
+      resetCharacter();
+      isMenuOpen = false;
+      if (startMenuEl) {
+        startMenuEl.classList.add('hidden');
+      }
+      lastTimestamp = 0;
+    }
+
+    function openMenu() {
+      keys.left = false;
+      keys.right = false;
+      keys.run = false;
+      syncRunButtonVisual();
+      isMenuOpen = true;
+      if (startMenuEl) {
+        startMenuEl.classList.remove('hidden');
+      }
+    }
+
+    function loadAnimSet(animSet) {
+      for (const anim of Object.values(animSet)) {
+        anim.image.src = anim.src;
+        anim.image.onload = () => {
+          anim.loaded = true;
+        };
+      }
+    }
+
+    loadAnimSet(samuraiAnims);
+    loadAnimSet(enemyAnims);
+
+    function syncRunButtonVisual() {
+      const btnRun = document.getElementById('btn-run');
+      if (btnRun) {
+        btnRun.classList.toggle('active', keys.run);
+      }
+    }
+
+    function bindHoldButton(id, onChange) {
+      const el = document.getElementById(id);
+      if (!el) return;
+
+      const press = (e) => {
+        e.preventDefault();
+        if (isMenuOpen) return;
+        el.classList.add('active');
+        onChange(true);
+      };
+
+      const release = (e) => {
+        if (e) e.preventDefault();
+        el.classList.remove('active');
+        onChange(false);
+      };
+
+      el.addEventListener('pointerdown', press);
+      el.addEventListener('pointerup', release);
+      el.addEventListener('pointercancel', release);
+      el.addEventListener('pointerleave', release);
+    }
+
+    function bindTapButton(id, onTap) {
+      const el = document.getElementById(id);
+      if (!el) return;
+
+      const down = (e) => {
+        e.preventDefault();
+        if (isMenuOpen) return;
+        el.classList.add('active');
+        onTap();
+      };
+
+      const up = (e) => {
+        if (e) e.preventDefault();
+        el.classList.remove('active');
+      };
+
+      el.addEventListener('pointerdown', down);
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+      el.addEventListener('pointerleave', up);
+    }
+
+    if (btnStartEl) {
+      btnStartEl.addEventListener('click', startGame);
+    }
+    if (btnOpenMenuEl) {
+      btnOpenMenuEl.addEventListener('click', openMenu);
+    }
+
+    bindHoldButton('btn-left', (active) => {
+      keys.left = active;
+    });
+
+    bindHoldButton('btn-right', (active) => {
+      keys.right = active;
+    });
+
+    bindHoldButton('btn-run', (active) => {
+      keys.run = active;
+      syncRunButtonVisual();
+    });
+
+    bindTapButton('btn-jump', triggerJump);
+    bindTapButton('btn-attack', triggerAttack);
+
+    window.addEventListener('keydown', (e) => {
+      if (isMenuOpen) {
+        if (e.code === 'Enter' || e.code === 'Space') {
+          e.preventDefault();
+          startGame();
+        }
+        return;
+      }
+
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        keys.run = true;
+        syncRunButtonVisual();
+      }
+
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        triggerJump();
+      }
+
+      if (e.code === 'Space' || e.code === 'KeyJ') {
+        e.preventDefault();
+        triggerAttack();
+      }
+
+      if (e.code === 'KeyK') {
+        takeDamage(20, -facing);
+      }
+
+      if (e.code === 'KeyR') {
+        resetCharacter();
+      }
+
+      if (e.code === 'KeyH') {
+        showHitboxes = !showHitboxes;
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        keys.run = false;
+        syncRunButtonVisual();
+      }
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (isMenuOpen) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      triggerAttack();
+    });
+
+    function getSwordHitbox() {
+      if (currentState !== 'attack') return null;
+
+      const animKey = `attack${comboStep}`;
+      const anim = samuraiAnims[animKey];
+      const minFrame = anim && anim.frames <= 1 ? 0 : 1;
+      if (frameIndex < minFrame) return null;
+
+      const configs = [
+        { reach: 70, h: 100, yOffset: -110 },
+        { reach: 70, h: 50, yOffset: -55 },
+        { reach: 40, h: 120, yOffset: -110 }
+      ];
+      const cfg = configs[comboStep] || configs[0];
+
+      const boxW = cfg.reach;
+      const boxH = cfg.h;
+      const boxY = anchor.y + cfg.yOffset;
+      const boxX = facing === 1
+        ? anchor.x + 12
+        : anchor.x - 12 - boxW;
+
+      return { x: boxX, y: boxY, w: boxW, h: boxH };
+    }
+
+    function getPlayerHurtbox() {
+      return {
+        x: anchor.x - 24,
+        y: anchor.y - 125,
+        w: 48,
+        h: 125
+      };
+    }
+
+    function getEnemyHurtbox() {
+      return {
+        x: enemy.x - enemy.w / 2,
+        y: enemy.y - enemy.h,
+        w: enemy.w,
+        h: enemy.h
+      };
+    }
+
+    function getEnemyAttackHitbox() {
+      if (enemy.aiState !== 'attack') return null;
+
+      const isHeavy = enemy.attackVariant === 'heavy';
+      const activeStart = isHeavy ? 1 : 1;
+      const activeEnd = isHeavy ? 3 : 2;
+      if (enemy.frameIndex < activeStart || enemy.frameIndex > activeEnd) return null;
+
+      const boxW = isHeavy ? 96 : 68;
+      const boxH = isHeavy ? 110 : 88;
+      const boxY = enemy.y - (isHeavy ? 112 : 100);
+      const boxX = enemy.facing === 1
+        ? enemy.x + 8
+        : enemy.x - 8 - boxW;
+
+      return { x: boxX, y: boxY, w: boxW, h: boxH };
+    }
+
+    function rectsOverlap(a, b) {
+      return (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      );
+    }
+
+    function updateMindset(dt, dist) {
+      enemy.mindsetTimer -= dt;
+      if (enemy.mindsetTimer > 0) return;
+
+      const hpRatio = enemy.hp / enemy.maxHp;
+      if (hpRatio < 0.35 && Math.random() < 0.5) {
+        enemy.mindset = 'cautious';
+        enemy.mindsetTimer = 2.2;
+      } else if (dist > 150 && Math.random() < 0.6) {
+        enemy.mindset = 'aggressive';
+        enemy.mindsetTimer = 2.4;
+      } else {
+        const pool = ['balanced', 'aggressive', 'cautious'];
+        enemy.mindset = pool[Math.floor(Math.random() * pool.length)];
+        enemy.mindsetTimer = 2.0 + Math.random() * 1.2;
+      }
+    }
+
+    function startEnemyWindup(dirToPlayer, forceHeavy = false) {
+      enemy.facing = dirToPlayer;
+      enemy.attackVariant = forceHeavy || Math.random() < 0.45 ? 'heavy' : 'normal';
+      enemy.windupTimer = enemy.attackVariant === 'heavy'
+        ? enemy.windupDuration * 1.3
+        : enemy.windupDuration * 0.85;
+      enemy.retreatTimer = 0;
+      enemy.decisionLockTimer = 0;
+      enemy.lungeVx = 0;
+      enemy.aiState = 'windup';
+      enemy.animKey = 'idle';
+    }
+
+    function triggerEnemyEvade(dirToPlayer) {
+      let evadeDir = -dirToPlayer;
+      if (enemy.x < 180) evadeDir = 1;
+      else if (enemy.x > canvas.width - 120) evadeDir = -1;
+
+      enemy.facing = dirToPlayer;
+      enemy.evadeDir = evadeDir;
+      enemy.evadeTimer = 0.24;
+      enemy.evadeCooldown = 2.6;
+      enemy.retreatTimer = 0;
+      enemy.lungeVx = 0;
+      enemy.decisionLockTimer = 0.28;
+      enemy.aiState = 'evade';
+      enemy.animKey = 'walk';
+    }
+
+    function startEnemyRetreat(dirToPlayer) {
+      enemy.facing = dirToPlayer;
+      enemy.retreatTimer = 0.35;
+      enemy.lungeVx = 0;
+      enemy.decisionLockTimer = 0.35;
+      enemy.aiState = 'retreat';
+      enemy.animKey = 'walk';
+    }
+
+    function decideEnemyTactic(dx, dist) {
+      const samuraiAlive = currentState !== 'dead';
+      const samuraiAttacking = currentState === 'attack';
+      const samuraiPunishable = playerAttackEndWindow > 0 || (!isGrounded && vy > 80);
+      const dirToPlayer = dx >= 0 ? 1 : -1;
+
+      if (!samuraiAlive || dist > enemy.aggroRange) {
+        return 'patrol';
+      }
+
+      if (
+        enemy.evadeCooldown <= 0 &&
+        dist < 95 &&
+        samuraiAttacking &&
+        Math.random() < 0.35
+      ) {
+        triggerEnemyEvade(dirToPlayer);
+        return 'evade';
+      }
+
+      if (samuraiPunishable && dist <= enemy.heavyAttackRange + 10 && enemy.cooldownTimer <= 0) {
+        startEnemyWindup(dirToPlayer, true);
+        return 'windup';
+      }
+
+      if (enemy.cooldownTimer <= 0) {
+        if (dist <= enemy.attackRange) {
+          const heavyChance = enemy.mindset === 'aggressive' ? 0.55 : 0.3;
+          startEnemyWindup(dirToPlayer, Math.random() < heavyChance);
+          return 'windup';
+        }
+        if (dist <= enemy.heavyAttackRange && dist > enemy.attackRange * 0.85 && Math.random() < 0.42) {
+          startEnemyWindup(dirToPlayer, true);
+          return 'windup';
+        }
+      }
+
+      if (
+        enemy.retreatTimer <= 0 &&
+        samuraiAttacking &&
+        dist < 95 &&
+        enemy.mindset === 'cautious' &&
+        Math.random() < 0.45
+      ) {
+        startEnemyRetreat(dirToPlayer);
+        return 'retreat';
+      }
+
+      enemy.decisionLockTimer = 0.16;
+      return 'approach';
+    }
+
+    function updateEnemyAI(dt, dtMs) {
+      if (enemy.hitFlash > 0) {
+        enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+      }
+      if (enemy.cooldownTimer > 0) {
+        enemy.cooldownTimer = Math.max(0, enemy.cooldownTimer - dt);
+      }
+      if (enemy.evadeCooldown > 0) {
+        enemy.evadeCooldown = Math.max(0, enemy.evadeCooldown - dt);
+      }
+      if (enemy.retreatTimer > 0) {
+        enemy.retreatTimer = Math.max(0, enemy.retreatTimer - dt);
+      }
+      if (enemy.decisionLockTimer > 0) {
+        enemy.decisionLockTimer = Math.max(0, enemy.decisionLockTimer - dt);
+      }
+
+      if (enemy.poiseRegenTimer > 0) {
+        enemy.poiseRegenTimer = Math.max(0, enemy.poiseRegenTimer - dt);
+      } else if (enemy.poise < enemy.maxPoise && enemy.aiState !== 'hurt' && enemy.aiState !== 'dead') {
+        enemy.poise = Math.min(enemy.maxPoise, enemy.poise + 24 * dt);
+      }
+
+      if (Math.abs(enemy.knockbackVx) > 1) {
+        enemy.x += enemy.knockbackVx * dt;
+        enemy.knockbackVx *= Math.pow(0.001, dt);
+        enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
+      } else {
+        enemy.knockbackVx = 0;
+      }
+
+      if (enemy.aiState === 'attack' && Math.abs(enemy.lungeVx) > 1) {
+        enemy.x += enemy.lungeVx * dt;
+        enemy.lungeVx *= Math.pow(0.015, dt);
+        enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
+      } else if (enemy.aiState !== 'attack') {
+        enemy.lungeVx = 0;
+      }
+
+      if (enemy.aiState === 'dead') {
+        enemy.animKey = 'dead';
+      } else if (enemy.aiState === 'hurt') {
+        enemy.animKey = 'hurt';
+      } else {
+        const dx = anchor.x - enemy.x;
+        const dist = Math.abs(dx);
+        const dirToPlayer = dx >= 0 ? 1 : -1;
+
+        updateMindset(dt, dist);
+
+        if (enemy.aiState === 'evade') {
+          enemy.animKey = 'walk';
+          enemy.facing = dirToPlayer;
+          enemy.x += enemy.evadeDir * enemy.evadeSpeed * dt;
+          enemy.evadeTimer -= dt;
+          if (enemy.evadeTimer <= 0) {
+            enemy.aiState = 'approach';
+            enemy.decisionLockTimer = 0.2;
+          }
+        } else if (enemy.aiState === 'windup') {
+          enemy.animKey = 'idle';
+          if (dist > 10) enemy.facing = dirToPlayer;
+          enemy.windupTimer -= dt;
+          if (enemy.windupTimer <= 0) {
+            const finalDir = anchor.x - enemy.x >= 0 ? 1 : -1;
+            enemy.facing = finalDir;
+            enemy.lungeVx = finalDir * (enemy.attackVariant === 'heavy' ? 310 : 140);
+            enemy.aiState = 'attack';
+            enemy.animKey = 'attack';
+            enemy.frameIndex = 0;
+            enemy.elapsed = 0;
+            enemy.attackHitApplied = false;
+            enemy.cooldownTimer = enemy.attackVariant === 'heavy'
+              ? enemy.attackCooldown * 1.25
+              : enemy.attackCooldown;
+          }
+        } else if (enemy.aiState === 'attack') {
+          enemy.animKey = 'attack';
+        } else if (enemy.aiState === 'recover') {
+          enemy.animKey = 'idle';
+          if (dist > 10) enemy.facing = dirToPlayer;
+          enemy.recoverTimer -= dt;
+          if (enemy.recoverTimer <= 0) {
+            const postDist = Math.abs(anchor.x - enemy.x);
+            if (enemy.attackVariant === 'heavy' && postDist < 85 && Math.random() < 0.5) {
+              startEnemyRetreat(anchor.x - enemy.x >= 0 ? 1 : -1);
+            } else {
+              enemy.aiState = decideEnemyTactic(dx, dist);
+            }
+          }
+        } else if (enemy.aiState === 'retreat' && enemy.retreatTimer > 0) {
+          enemy.animKey = 'walk';
+          enemy.facing = dirToPlayer;
+          enemy.x -= dirToPlayer * enemy.retreatSpeed * dt;
+          if (enemy.x <= 125 || enemy.x >= canvas.width - 65) {
+            enemy.retreatTimer = 0;
+            enemy.aiState = 'approach';
+          }
+        } else {
+          const canAttackNow = dist <= enemy.heavyAttackRange && enemy.cooldownTimer <= 0;
+          if (enemy.decisionLockTimer <= 0 || canAttackNow) {
+            const chosen = decideEnemyTactic(dx, dist);
+            if (enemy.aiState !== 'windup' && enemy.aiState !== 'evade' && enemy.aiState !== 'retreat') {
+              enemy.aiState = chosen;
+            }
+          }
+
+          if (enemy.aiState === 'approach') {
+            enemy.animKey = 'walk';
+            enemy.facing = dirToPlayer;
+            const speedMult = enemy.mindset === 'aggressive' ? 1.18 : 1.0;
+            if (dist > enemy.preferredRange * 0.75) {
+              enemy.x += dirToPlayer * enemy.chaseSpeed * speedMult * dt;
+            } else {
+              enemy.animKey = 'idle';
+            }
+          } else if (enemy.aiState === 'patrol') {
+            enemy.animKey = 'walk';
+            enemy.facing = enemy.patrolDir;
+            enemy.x += enemy.patrolDir * enemy.patrolSpeed * dt;
+
+            if (enemy.x <= enemy.patrolMinX) {
+              enemy.x = enemy.patrolMinX;
+              enemy.patrolDir = 1;
+            } else if (enemy.x >= enemy.patrolMaxX) {
+              enemy.x = enemy.patrolMaxX;
+              enemy.patrolDir = -1;
+            }
+          }
+        }
+
+        enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
+      }
+
+      if (enemy.animKey !== enemy.prevAnimKey) {
+        enemy.frameIndex = 0;
+        enemy.elapsed = 0;
+        enemy.prevAnimKey = enemy.animKey;
+      }
+
+      const anim = enemyAnims[enemy.animKey] || enemyAnims.idle;
+      const frameDuration = 1000 / anim.fps;
+      enemy.elapsed += dtMs;
+
+      if (enemy.elapsed >= frameDuration) {
+        enemy.elapsed -= frameDuration;
+        if (enemy.frameIndex < anim.frames - 1) {
+          enemy.frameIndex++;
+        } else if (anim.loop) {
+          enemy.frameIndex = 0;
+        } else if (enemy.aiState === 'attack') {
+          enemy.lungeVx = 0;
+          enemy.aiState = 'recover';
+          enemy.recoverTimer = enemy.mindset === 'aggressive'
+            ? enemy.recoverDuration * 0.75
+            : enemy.recoverDuration;
+          enemy.animKey = 'idle';
+          enemy.frameIndex = 0;
+          enemy.elapsed = 0;
+          enemy.attackHitApplied = false;
+        } else if (enemy.aiState === 'hurt') {
+          const dx = anchor.x - enemy.x;
+          const dist = Math.abs(dx);
+          if (dist <= enemy.attackRange + 8 && enemy.cooldownTimer <= 0.15 && Math.random() < 0.45) {
+            enemy.cooldownTimer = 0;
+            startEnemyWindup(dx >= 0 ? 1 : -1, false);
+          } else {
+            enemy.aiState = 'approach';
+            enemy.decisionLockTimer = 0.22;
+            enemy.animKey = 'walk';
+          }
+          enemy.frameIndex = 0;
+          enemy.elapsed = 0;
+        } else if (enemy.aiState === 'dead') {
+          enemy.frameIndex = anim.frames - 1;
+        }
+      }
+
+      const enemyHitbox = getEnemyAttackHitbox();
+      if (enemyHitbox && !enemy.attackHitApplied && rectsOverlap(enemyHitbox, getPlayerHurtbox())) {
+        enemy.attackHitApplied = true;
+        const dmg = enemy.attackVariant === 'heavy' ? 25 : 15;
+        takeDamage(dmg, enemy.facing);
+      }
+    }
+
+    function drawBackground() {
+      const sky = ctx.createLinearGradient(0, 0, 0, groundY);
+      sky.addColorStop(0, '#312e81');
+      sky.addColorStop(0.5, '#ea580c');
+      sky.addColorStop(1, '#fde68a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, canvas.width, groundY);
+
+      ctx.fillStyle = 'rgba(254, 240, 138, 0.75)';
+      ctx.beginPath();
+      ctx.arc(620, 210, 48, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(575, 195, 14, 195);
+      ctx.fillRect(651, 195, 14, 195);
+      ctx.fillRect(555, 185, 130, 12);
+      ctx.fillRect(565, 210, 110, 9);
+
+      ctx.fillStyle = '#44403c';
+      ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+
+      ctx.strokeStyle = '#78716c';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, groundY);
+      ctx.lineTo(canvas.width, groundY);
+      ctx.stroke();
+    }
+
+    function drawEnemy() {
+      const anim = enemyAnims[enemy.animKey] || enemyAnims.idle;
+      const useSprite = anim.loaded && anim.image.width > 0;
+
+      ctx.save();
+      ctx.translate(enemy.x, enemy.y);
+      ctx.scale(enemy.facing, 1);
+
+      if (useSprite) {
+        const { frameW, frameH, drawW, drawH } = getDrawDimensions(anim, enemy.h);
+        ctx.drawImage(
+          anim.image,
+          enemy.frameIndex * frameW, 0, frameW, frameH,
+          -drawW / 2, -drawH, drawW, drawH
+        );
+      } else {
+        let color = '#9ca3af';
+        if (enemy.hitFlash > 0) color = '#fca5a5';
+        else if (enemy.aiState === 'dead') color = '#18181b';
+        else if (enemy.aiState === 'hurt') color = '#f43f5e';
+        else if (enemy.aiState === 'evade') color = '#22d3ee';
+        else if (enemy.aiState === 'windup') {
+          color = enemy.attackVariant === 'heavy' ? '#f97316' : '#facc15';
+        } else if (enemy.aiState === 'attack') color = '#dc2626';
+        else if (enemy.aiState === 'retreat') color = '#38bdf8';
+        else if (enemy.aiState === 'recover') color = '#a855f7';
+        else if (enemy.aiState === 'approach') color = '#fb923c';
+
+        ctx.fillStyle = color;
+        ctx.fillRect(-enemy.w / 2, -enemy.h, enemy.w, enemy.h);
+        ctx.beginPath();
+        ctx.arc(0, -enemy.h - 18, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const barW = 68;
+      const barH = 7;
+      const barX = enemy.x - barW / 2;
+      const barY = enemy.y - enemy.h - 46;
+      const hpRatio = Math.max(0, enemy.hp / enemy.maxHp);
+      const poiseRatio = Math.max(0, enemy.poise / enemy.maxPoise);
+
+      ctx.fillStyle = 'rgba(24, 24, 27, 0.85)';
+      ctx.fillRect(barX, barY, barW, barH + 4);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(barX, barY, barW * hpRatio, barH);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(barX, barY + barH + 1, barW * poiseRatio, 3);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      const variantLabel = enemy.aiState === 'windup' || enemy.aiState === 'attack'
+        ? ` [${enemy.attackVariant}]`
+        : '';
+      ctx.fillText(
+        `${enemy.mindset[0].toUpperCase()} | ${enemy.aiState}${variantLabel} (${enemy.hp})`,
+        enemy.x,
+        barY - 5
+      );
+      ctx.textAlign = 'left';
+    }
+
+    function updateAndRender(dt, dtMs) {
+      if (!isMenuOpen) {
+        if (invulnTimer > 0) {
+          invulnTimer = Math.max(0, invulnTimer - dt);
+        }
+        if (playerAttackEndWindow > 0) {
+          playerAttackEndWindow = Math.max(0, playerAttackEndWindow - dt);
+        }
+
+        let dirX = 0;
+        if (currentState !== 'dead' && currentState !== 'hurt') {
+          if (keys.left) dirX -= 1;
+          if (keys.right) dirX += 1;
+          if (dirX !== 0) facing = dirX;
+        }
+
+        if (isGrounded && dirX !== 0 && currentState === 'idle') {
+          if (dirX !== lastMoveDir) {
+            holdMoveTimer = 0;
+            isAutoRunning = false;
+            lastMoveDir = dirX;
+          }
+          holdMoveTimer += dtMs;
+          if (holdMoveTimer >= RUN_HOLD_DELAY) {
+            isAutoRunning = true;
+          }
+        } else {
+          holdMoveTimer = 0;
+          isAutoRunning = false;
+          if (dirX === 0) lastMoveDir = 0;
+        }
+
+        if (currentState === 'idle') {
+          const speed = isRunningNow(dirX) ? runSpeed : walkSpeed;
+          anchor.x += dirX * speed * dt;
+          anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x));
+
+          if (comboStep > 0) {
+            comboResetTimer += dtMs;
+            if (comboResetTimer >= COMBO_RESET_DELAY) {
+              comboStep = 0;
+              comboResetTimer = 0;
+            }
+          }
+        }
+
+        if (!isGrounded) {
+          vy += gravity * dt;
+          anchor.y += vy * dt;
+
+          if (anchor.y >= groundY) {
+            anchor.y = groundY;
+            vy = 0;
+            isGrounded = true;
+          }
+        }
+
+        const animKey = getActiveAnimKey(dirX);
+        if (animKey !== prevAnimKey) {
+          frameIndex = 0;
+          elapsed = 0;
+          prevAnimKey = animKey;
+        }
+
+        const anim = samuraiAnims[animKey];
+        const frameDuration = 1000 / anim.fps;
+
+        elapsed += dtMs;
+        if (elapsed >= frameDuration) {
+          elapsed -= frameDuration;
+
+          if (frameIndex < anim.frames - 1) {
+            frameIndex++;
+          } else if (anim.loop) {
+            frameIndex = 0;
+          } else if (currentState === 'attack') {
+            if (nextAttackQueued && comboStep < 2) {
+              startAttackStep(comboStep + 1);
+            } else {
+              currentState = 'idle';
+              playerAttackEndWindow = 0.35;
+              frameIndex = 0;
+              elapsed = 0;
+              nextAttackQueued = false;
+              comboResetTimer = 0;
+            }
+          } else if (currentState === 'hurt') {
+            currentState = 'idle';
+            frameIndex = 0;
+            elapsed = 0;
+          } else if (currentState === 'dead') {
+            frameIndex = anim.frames - 1;
+          }
+        }
+
+        const swordHitbox = getSwordHitbox();
+        if (swordHitbox && !attackHitApplied && rectsOverlap(swordHitbox, getEnemyHurtbox())) {
+          attackHitApplied = true;
+          const dmgByStep = [20, 25, 35];
+          damageEnemy(dmgByStep[comboStep] ?? 20, facing, comboStep);
+        }
+
+        updateEnemyAI(dt, dtMs);
+      }
+
+      const activeDir = isMenuOpen ? 0 : ((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
+      const animKey = getActiveAnimKey(activeDir);
+      const swordHitbox = getSwordHitbox();
+
+      drawBackground();
+      drawEnemy();
+
+      const samuraiAnim = samuraiAnims[animKey];
+      if (samuraiAnim.loaded && samuraiAnim.image.width > 0) {
+        const { frameW, frameH, drawW, drawH } = getDrawDimensions(samuraiAnim);
+
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+        ctx.scale(facing, 1);
+        ctx.drawImage(
+          samuraiAnim.image,
+          frameIndex * frameW, 0, frameW, frameH,
+          -drawW / 2, -drawH, drawW, drawH
+        );
+        ctx.restore();
+      } else {
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+        ctx.scale(facing, 1);
+        let fallbackColor = '#52525b';
+        if (currentState === 'dead') fallbackColor = '#18181b';
+        else if (currentState === 'hurt') fallbackColor = '#f43f5e';
+        else if (currentState === 'attack') fallbackColor = '#dc2626';
+        else if (animKey === 'jump') fallbackColor = '#38bdf8';
+        else if (animKey === 'run') fallbackColor = '#f59e0b';
+        else if (animKey === 'walk') fallbackColor = '#ea580c';
+        ctx.fillStyle = fallbackColor;
+        ctx.fillRect(-24, -130, 48, 130);
+        ctx.restore();
+      }
+
+      if (showHitboxes) {
+        const enemyBox = getEnemyHurtbox();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(enemyBox.x, enemyBox.y, enemyBox.w, enemyBox.h);
+
+        if (swordHitbox) {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+          ctx.strokeStyle = '#ef4444';
+          ctx.fillRect(swordHitbox.x, swordHitbox.y, swordHitbox.w, swordHitbox.h);
+          ctx.strokeRect(swordHitbox.x, swordHitbox.y, swordHitbox.w, swordHitbox.h);
+        }
+
+        const enemyAtkBox = getEnemyAttackHitbox();
+        if (enemyAtkBox) {
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+          ctx.strokeStyle = '#facc15';
+          ctx.fillRect(enemyAtkBox.x, enemyAtkBox.y, enemyAtkBox.w, enemyAtkBox.h);
+          ctx.strokeRect(enemyAtkBox.x, enemyAtkBox.y, enemyAtkBox.w, enemyAtkBox.h);
+        }
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '13px sans-serif';
+      ctx.fillText(
+        `HP: ${hp} | Estado: ${animKey} | Chão: ${isGrounded ? 'SIM' : 'NÃO'} | Fila: ${nextAttackQueued ? 'SIM' : 'NÃO'}`,
+        14,
+        24
+      );
+    }
+
+    function loop(timestamp) {
+      if (!lastTimestamp) lastTimestamp = timestamp;
+      const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+      const dtMs = Math.min(50, timestamp - lastTimestamp);
+      lastTimestamp = timestamp;
+      updateAndRender(dt, dtMs);
+      requestAnimationFrame(loop);
+    }
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
