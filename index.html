@@ -96,7 +96,7 @@
       attack1: {
         src: `${basePath}Attack_2.png`,
         frames: 1,
-        fps: 10,
+        fps: 1,
         loop: false,
         heightMult: 1.0,
         image: new Image(),
@@ -105,7 +105,7 @@
       attack2: {
         src: `${basePath}Attack_3.png`,
         frames: 1,
-        fps: 10,
+        fps: 1,
         loop: false,
         heightMult: 1.0,
         image: new Image(),
@@ -320,9 +320,9 @@
       if (currentState !== 'attack' || frameIndex < 1) return null;
 
       const configs = [
-        { reach: 90, h: 100, yOffset: -120 },
-        { reach: 80, h: 50, yOffset: -70 },
-        { reach: 50, h: 120, yOffset: -120 }
+        { reach: 70, h: 100, yOffset: -120 },
+        { reach: 70, h: 50, yOffset: -50 },
+        { reach: 40, h: 120, yOffset: -120 }
       ];
       const cfg = configs[comboStep] || configs[0];
 
