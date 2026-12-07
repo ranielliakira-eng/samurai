@@ -117,40 +117,6 @@
 
     const keys = { left: false, right: false, run: false };
 
-   const enemy = {
-  x: 560,
-  y: groundY,
-  w: 54,
-  h: 125,
-  hp: 120,
-  maxHp: 120,
-  facing: -1,
-  patrolMinX: 430,
-  patrolMaxX: 700,
-  patrolDir: -1,
-  patrolSpeed: 85,
-  chaseSpeed: 155,
-  aggroRange: 270,
-  attackRange: 68,
-  windupDuration: 0.15,
-  attackCooldown: 0.35,
-  windupTimer: 0,
-  cooldownTimer: 0,
-  retreatSpeed: 120,
-  preferredRange: 58,
-  recoverDuration: 0.45,
-  recoverTimer: 0,
-  attackVariant: 'normal', // 'normal' | 'heavy'
-  aiState: 'patrol', // 'patrol' | 'approach' | 'retreat' | 'windup' | 'attack' | 'recover' | 'hurt' | 'dead'
-  animKey: 'walk',
-  prevAnimKey: 'walk',
-  frameIndex: 0,
-  elapsed: 0,
-  hitFlash: 0,
-  hitsTaken: 0,
-  attackHitApplied: false,
-  knockbackVx: 0
-};
     function createInitialEnemy() {
       return {
         x: 560,
@@ -164,14 +130,19 @@
         patrolMaxX: 700,
         patrolDir: -1,
         patrolSpeed: 85,
-        chaseSpeed: 155,
-        aggroRange: 270,
+        chaseSpeed: 165,
+        aggroRange: 290,
         attackRange: 68,
-        windupDuration: 0.35,
-        attackCooldown: 1.15,
+        windupDuration: 0.22,
+        attackCooldown: 0.65,
         windupTimer: 0,
         cooldownTimer: 0,
-        aiState: 'patrol',
+        retreatSpeed: 155,
+        preferredRange: 58,
+        recoverDuration: 0.7,
+        recoverTimer: 0,
+        attackVariant: 'normal', // 'normal' | 'heavy'
+        aiState: 'patrol', // 'patrol' | 'approach' | 'retreat' | 'windup' | 'attack' | 'recover' | 'hurt' | 'dead'
         animKey: 'walk',
         prevAnimKey: 'walk',
         frameIndex: 0,
@@ -182,6 +153,8 @@
         knockbackVx: 0
       };
     }
+
+    const enemy = createInitialEnemy();
 
     function isRunningNow(dirX) {
       return isGrounded && dirX !== 0 && currentState === 'idle' && (keys.run || isAutoRunning);
@@ -388,9 +361,10 @@
     function getEnemyAttackHitbox() {
       if (enemy.aiState !== 'attack' || enemy.frameIndex < 1) return null;
 
-      const boxW = 64;
-      const boxH = 85;
-      const boxY = enemy.y - 100;
+      const isHeavy = enemy.attackVariant === 'heavy';
+      const boxW = isHeavy ? 82 : 64;
+      const boxH = isHeavy ? 105 : 85;
+      const boxY = enemy.y - (isHeavy ? 110 : 100);
       const boxX = enemy.facing === 1
         ? enemy.x + 10
         : enemy.x - 10 - boxW;
@@ -407,7 +381,7 @@
       );
     }
 
-   function decideEnemyTactic(dx, dist) {
+    function decideEnemyTactic(dx, dist) {
       const samuraiAlive = currentState !== 'dead';
       const samuraiAttacking = currentState === 'attack';
       const dirToPlayer = dx >= 0 ? 1 : -1;
@@ -416,7 +390,7 @@
         return 'patrol';
       }
 
-      if (samuraiAttacking && dist < 95 && Math.random() < 0.35) {
+      if (samuraiAttacking && dist < 110 && Math.random() < 0.55) {
         enemy.facing = dirToPlayer;
         return 'retreat';
       }
@@ -427,12 +401,12 @@
           ? 'heavy'
           : 'normal';
         enemy.windupTimer = enemy.attackVariant === 'heavy'
-          ? enemy.windupDuration * 1.35
+          ? enemy.windupDuration * 1.45
           : enemy.windupDuration * 0.85;
         return 'windup';
       }
 
-      if (dist < enemy.preferredRange * 0.75 && enemy.cooldownTimer > 0.3) {
+      if (dist < enemy.preferredRange * 0.8 && enemy.cooldownTimer > 0.25) {
         enemy.facing = dirToPlayer;
         return 'retreat';
       }
@@ -476,7 +450,7 @@
             enemy.elapsed = 0;
             enemy.attackHitApplied = false;
             enemy.cooldownTimer = enemy.attackVariant === 'heavy'
-              ? enemy.attackCooldown * 1.25
+              ? enemy.attackCooldown * 1.35
               : enemy.attackCooldown;
           }
         } else if (enemy.aiState === 'attack') {
@@ -537,7 +511,9 @@
           enemy.frameIndex = 0;
         } else if (enemy.aiState === 'attack') {
           enemy.aiState = 'recover';
-          enemy.recoverTimer = enemy.recoverDuration;
+          enemy.recoverTimer = enemy.attackVariant === 'heavy'
+            ? enemy.recoverDuration * 1.25
+            : enemy.recoverDuration;
           enemy.animKey = 'idle';
           enemy.frameIndex = 0;
           enemy.elapsed = 0;
@@ -610,9 +586,12 @@
         if (enemy.hitFlash > 0) color = '#fca5a5';
         else if (enemy.aiState === 'dead') color = '#18181b';
         else if (enemy.aiState === 'hurt') color = '#f43f5e';
-        else if (enemy.aiState === 'windup') color = '#facc15';
-        else if (enemy.aiState === 'attack') color = '#dc2626';
-        else if (enemy.aiState === 'chase') color = '#fb923c';
+        else if (enemy.aiState === 'windup') {
+          color = enemy.attackVariant === 'heavy' ? '#f97316' : '#facc15';
+        } else if (enemy.aiState === 'attack') color = '#dc2626';
+        else if (enemy.aiState === 'retreat') color = '#38bdf8';
+        else if (enemy.aiState === 'recover') color = '#a855f7';
+        else if (enemy.aiState === 'approach') color = '#fb923c';
 
         ctx.fillStyle = color;
         ctx.fillRect(-enemy.w / 2, -enemy.h, enemy.w, enemy.h);
@@ -636,7 +615,10 @@
       ctx.fillStyle = '#ffffff';
       ctx.font = '12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`IA: ${enemy.aiState} (${enemy.hp})`, enemy.x, barY - 5);
+      const variantLabel = enemy.aiState === 'windup' || enemy.aiState === 'attack'
+        ? ` [${enemy.attackVariant}]`
+        : '';
+      ctx.fillText(`IA: ${enemy.aiState}${variantLabel} (${enemy.hp})`, enemy.x, barY - 5);
       ctx.textAlign = 'left';
     }
 
