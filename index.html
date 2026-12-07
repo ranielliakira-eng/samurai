@@ -117,36 +117,40 @@
 
     const keys = { left: false, right: false, run: false };
 
-    const enemy = {
-      x: 560,
-      y: groundY,
-      w: 54,
-      h: 125,
-      hp: 120,
-      maxHp: 120,
-      facing: -1,
-      patrolMinX: 430,
-      patrolMaxX: 700,
-      patrolDir: -1,
-      patrolSpeed: 85,
-      chaseSpeed: 155,
-      aggroRange: 270,
-      attackRange: 68,
-      windupDuration: 0.15,
-      attackCooldown: 0.35,
-      windupTimer: 0,
-      cooldownTimer: 0,
-      aiState: 'patrol', // 'patrol' | 'chase' | 'windup' | 'attack' | 'hurt' | 'dead'
-      animKey: 'walk',
-      prevAnimKey: 'walk',
-      frameIndex: 0,
-      elapsed: 0,
-      hitFlash: 0,
-      hitsTaken: 0,
-      attackHitApplied: false,
-      knockbackVx: 0
-    };
-
+   const enemy = {
+  x: 560,
+  y: groundY,
+  w: 54,
+  h: 125,
+  hp: 120,
+  maxHp: 120,
+  facing: -1,
+  patrolMinX: 430,
+  patrolMaxX: 700,
+  patrolDir: -1,
+  patrolSpeed: 85,
+  chaseSpeed: 155,
+  aggroRange: 270,
+  attackRange: 68,
+  windupDuration: 0.15,
+  attackCooldown: 0.35,
+  windupTimer: 0,
+  cooldownTimer: 0,
+  retreatSpeed: 120,
+  preferredRange: 58,
+  recoverDuration: 0.45,
+  recoverTimer: 0,
+  attackVariant: 'normal', // 'normal' | 'heavy'
+  aiState: 'patrol', // 'patrol' | 'approach' | 'retreat' | 'windup' | 'attack' | 'recover' | 'hurt' | 'dead'
+  animKey: 'walk',
+  prevAnimKey: 'walk',
+  frameIndex: 0,
+  elapsed: 0,
+  hitFlash: 0,
+  hitsTaken: 0,
+  attackHitApplied: false,
+  knockbackVx: 0
+};
     function createInitialEnemy() {
       return {
         x: 560,
@@ -403,6 +407,39 @@
       );
     }
 
+   function decideEnemyTactic(dx, dist) {
+      const samuraiAlive = currentState !== 'dead';
+      const samuraiAttacking = currentState === 'attack';
+      const dirToPlayer = dx >= 0 ? 1 : -1;
+
+      if (!samuraiAlive || dist > enemy.aggroRange) {
+        return 'patrol';
+      }
+
+      if (samuraiAttacking && dist < 95 && Math.random() < 0.35) {
+        enemy.facing = dirToPlayer;
+        return 'retreat';
+      }
+
+      if (dist <= enemy.attackRange && enemy.cooldownTimer <= 0) {
+        enemy.facing = dirToPlayer;
+        enemy.attackVariant = (enemy.hitsTaken + Math.floor(Math.random() * 2)) % 3 === 0
+          ? 'heavy'
+          : 'normal';
+        enemy.windupTimer = enemy.attackVariant === 'heavy'
+          ? enemy.windupDuration * 1.35
+          : enemy.windupDuration * 0.85;
+        return 'windup';
+      }
+
+      if (dist < enemy.preferredRange * 0.75 && enemy.cooldownTimer > 0.3) {
+        enemy.facing = dirToPlayer;
+        return 'retreat';
+      }
+
+      return 'approach';
+    }
+
     function updateEnemyAI(dt, dtMs) {
       if (enemy.hitFlash > 0) {
         enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
@@ -426,11 +463,11 @@
       } else {
         const dx = anchor.x - enemy.x;
         const dist = Math.abs(dx);
-        const samuraiAlive = currentState !== 'dead';
+        const dirToPlayer = dx >= 0 ? 1 : -1;
 
         if (enemy.aiState === 'windup') {
           enemy.animKey = 'idle';
-          if (dist > 10) enemy.facing = dx > 0 ? 1 : -1;
+          if (dist > 10) enemy.facing = dirToPlayer;
           enemy.windupTimer -= dt;
           if (enemy.windupTimer <= 0) {
             enemy.aiState = 'attack';
@@ -438,35 +475,44 @@
             enemy.frameIndex = 0;
             enemy.elapsed = 0;
             enemy.attackHitApplied = false;
-            enemy.cooldownTimer = enemy.attackCooldown;
+            enemy.cooldownTimer = enemy.attackVariant === 'heavy'
+              ? enemy.attackCooldown * 1.25
+              : enemy.attackCooldown;
           }
         } else if (enemy.aiState === 'attack') {
           enemy.animKey = 'attack';
-        } else if (samuraiAlive && dist <= enemy.attackRange && enemy.cooldownTimer <= 0) {
-          enemy.facing = dx >= 0 ? 1 : -1;
-          enemy.aiState = 'windup';
-          enemy.windupTimer = enemy.windupDuration;
+        } else if (enemy.aiState === 'recover') {
           enemy.animKey = 'idle';
-        } else if (samuraiAlive && dist <= enemy.aggroRange) {
-          enemy.aiState = 'chase';
-          enemy.animKey = 'walk';
-          const moveDir = dx >= 0 ? 1 : -1;
-          enemy.facing = moveDir;
-          if (dist > enemy.attackRange * 0.75) {
-            enemy.x += moveDir * enemy.chaseSpeed * dt;
+          if (dist > 10) enemy.facing = dirToPlayer;
+          enemy.recoverTimer -= dt;
+          if (enemy.recoverTimer <= 0) {
+            enemy.aiState = decideEnemyTactic(dx, dist);
           }
         } else {
-          enemy.aiState = 'patrol';
-          enemy.animKey = 'walk';
-          enemy.facing = enemy.patrolDir;
-          enemy.x += enemy.patrolDir * enemy.patrolSpeed * dt;
+          enemy.aiState = decideEnemyTactic(dx, dist);
 
-          if (enemy.x <= enemy.patrolMinX) {
-            enemy.x = enemy.patrolMinX;
-            enemy.patrolDir = 1;
-          } else if (enemy.x >= enemy.patrolMaxX) {
-            enemy.x = enemy.patrolMaxX;
-            enemy.patrolDir = -1;
+          if (enemy.aiState === 'approach') {
+            enemy.animKey = 'walk';
+            enemy.facing = dirToPlayer;
+            if (dist > enemy.preferredRange) {
+              enemy.x += dirToPlayer * enemy.chaseSpeed * dt;
+            }
+          } else if (enemy.aiState === 'retreat') {
+            enemy.animKey = 'walk';
+            enemy.facing = dirToPlayer;
+            enemy.x -= dirToPlayer * enemy.retreatSpeed * dt;
+          } else if (enemy.aiState === 'patrol') {
+            enemy.animKey = 'walk';
+            enemy.facing = enemy.patrolDir;
+            enemy.x += enemy.patrolDir * enemy.patrolSpeed * dt;
+
+            if (enemy.x <= enemy.patrolMinX) {
+              enemy.x = enemy.patrolMinX;
+              enemy.patrolDir = 1;
+            } else if (enemy.x >= enemy.patrolMaxX) {
+              enemy.x = enemy.patrolMaxX;
+              enemy.patrolDir = -1;
+            }
           }
         }
 
@@ -490,13 +536,14 @@
         } else if (anim.loop) {
           enemy.frameIndex = 0;
         } else if (enemy.aiState === 'attack') {
-          enemy.aiState = 'chase';
-          enemy.animKey = 'walk';
+          enemy.aiState = 'recover';
+          enemy.recoverTimer = enemy.recoverDuration;
+          enemy.animKey = 'idle';
           enemy.frameIndex = 0;
           enemy.elapsed = 0;
           enemy.attackHitApplied = false;
         } else if (enemy.aiState === 'hurt') {
-          enemy.aiState = 'chase';
+          enemy.aiState = decideEnemyTactic(anchor.x - enemy.x, Math.abs(anchor.x - enemy.x));
           enemy.animKey = 'walk';
           enemy.frameIndex = 0;
           enemy.elapsed = 0;
@@ -508,7 +555,8 @@
       const enemyHitbox = getEnemyAttackHitbox();
       if (enemyHitbox && !enemy.attackHitApplied && rectsOverlap(enemyHitbox, getPlayerHurtbox())) {
         enemy.attackHitApplied = true;
-        takeDamage(15, enemy.facing);
+        const dmg = enemy.attackVariant === 'heavy' ? 25 : 15;
+        takeDamage(dmg, enemy.facing);
       }
     }
 
