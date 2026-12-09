@@ -609,6 +609,7 @@
         cooldownTimer: 0,
         retreatSpeed: 175,
         retreatTimer: 0,
+        retreatCooldown: 0,
         preferredRange: 64,
         recoverDuration: 0.42,
         recoverTimer: 0,
@@ -1063,10 +1064,12 @@
     }
 
     function startEnemyRetreat(dirToPlayer) {
+      if (enemy.retreatCooldown > 0) return;
       enemy.facing = dirToPlayer;
-      enemy.retreatTimer = 0.32;
+      enemy.retreatTimer = 0.38;
+      enemy.retreatCooldown = 0.75;
       enemy.lungeVx = 0;
-      enemy.decisionLockTimer = 0.28;
+      enemy.decisionLockTimer = 0.24;
       enemy.aiState = 'retreat';
       enemy.animKey = 'walk';
     }
@@ -1109,15 +1112,17 @@
       }
 
       if (
+        enemy.retreatCooldown <= 0 &&
         enemy.retreatTimer <= 0 &&
-        dist < 52 &&
-        (enemy.cooldownTimer > 0.12 || samuraiAttacking)
+        dist < 54 &&
+        (enemy.cooldownTimer > 0.1 || samuraiAttacking)
       ) {
         startEnemyRetreat(dirToPlayer);
         return 'retreat';
       }
 
       if (
+        enemy.retreatCooldown <= 0 &&
         enemy.retreatTimer <= 0 &&
         samuraiAttacking &&
         dist < 95 &&
@@ -1144,6 +1149,9 @@
       }
       if (enemy.retreatTimer > 0) {
         enemy.retreatTimer = Math.max(0, enemy.retreatTimer - dt);
+      }
+      if (enemy.retreatCooldown > 0) {
+        enemy.retreatCooldown = Math.max(0, enemy.retreatCooldown - dt);
       }
       if (enemy.decisionLockTimer > 0) {
         enemy.decisionLockTimer = Math.max(0, enemy.decisionLockTimer - dt);
@@ -1229,11 +1237,12 @@
           }
         } else if (enemy.aiState === 'retreat' && enemy.retreatTimer > 0) {
           enemy.facing = dirToPlayer;
-          enemy.x -= dirToPlayer * enemy.retreatSpeed * dt;
+          enemy.x -= dirToPlayer * Math.max(enemy.retreatSpeed, 205) * dt;
           enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
           enemy.retreatTimer -= dt;
           const hitWall = enemy.x <= 120 || enemy.x >= canvas.width - 60;
-          if (enemy.retreatTimer <= 0 || hitWall) {
+          const enoughSpace = Math.abs(anchor.x - enemy.x) >= 125;
+          if (enemy.retreatTimer <= 0 || hitWall || enoughSpace) {
             enemy.retreatTimer = 0;
             enemy.decisionLockTimer = 0;
             enemy.aiState = 'approach';
