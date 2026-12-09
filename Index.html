@@ -570,7 +570,8 @@
     const horseAnims = createAnimSet(horseBasePath, {
       idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.25 },
       mountedIdle: { file: 'Mounted_Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.48 },
-      run: { file: 'Run.png', frames: 5, fps: 11, loop: true, heightMult: 1.48 },
+      run: { file: 'MountedRun.png', frames: 5, fps: 11, loop: true, heightMult: 1.48 },
+      riderlessRun: { file: 'Run.png', frames: 5, fps: 11, loop: true, heightMult: 1.25 },
       attack: { file: 'Attack.png', frames: 4, fps: 12, loop: false, heightMult: 1.55 },
       hurt: { file: 'Hurt.png', frames: 3, fps: 9, loop: false, heightMult: 1.52 }
     });
@@ -839,7 +840,7 @@
         horse.isMounted = false;
         horse.riderlessRunning = true;
         horse.facing = runDir;
-        horse.state = 'run';
+        horse.state = 'riderlessRun';
         horse.frameIndex = 0;
         horse.elapsed = 0;
 
@@ -1223,7 +1224,7 @@
           horse.facing = -1;
         }
         horse.y = groundY;
-        horse.state = 'run';
+        horse.state = 'riderlessRun';
       } else if (!horse.isMounted) {
         horse.state = 'idle';
         if (!isGrounded && vy > 0 && currentState !== 'dead' && currentState !== 'hurt') {
@@ -1265,7 +1266,7 @@
         } else if (anim.loop) {
           horse.frameIndex = 0;
         } else if (horse.state === 'attack' || horse.state === 'hurt') {
-          horse.state = horse.isMounted ? (dirX !== 0 ? 'run' : 'mountedIdle') : (horse.riderlessRunning ? 'run' : 'idle');
+          horse.state = horse.isMounted ? (dirX !== 0 ? 'run' : 'mountedIdle') : (horse.riderlessRunning ? 'riderlessRun' : 'idle');
           horse.frameIndex = 0;
           horse.elapsed = 0;
         }
