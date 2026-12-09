@@ -530,6 +530,7 @@
     const samuraiBasePath = './Assets/Samurai/';
     const enemyBasePath = './Assets/Enemy/';
     const horseBasePath = './Assets/Horse/';
+    const horseScaleMult = 1.35;
 
     function createAnimSet(basePath, configs) {
       const set = {};
@@ -568,12 +569,12 @@
     });
 
     const horseAnims = createAnimSet(horseBasePath, {
-      idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.42 },
-      mountedIdle: { file: 'Mounted_Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.56 },
-      run: { file: 'MountedRun.png', frames: 5, fps: 11, loop: true, heightMult: 1.56 },
-      riderlessRun: { file: 'Run.png', frames: 5, fps: 11, loop: true, heightMult: 1.42 },
-      attack: { file: 'Attack.png', frames: 4, fps: 12, loop: false, heightMult: 1.62 },
-      hurt: { file: 'Hurt.png', frames: 3, fps: 9, loop: false, heightMult: 1.58 }
+      idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.42 * horseScaleMult },
+      mountedIdle: { file: 'Mounted_Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.56 * horseScaleMult },
+      run: { file: 'MountedRun.png', frames: 5, fps: 11, loop: true, heightMult: 1.56 * horseScaleMult },
+      riderlessRun: { file: 'Run.png', frames: 5, fps: 11, loop: true, heightMult: 1.42 * horseScaleMult },
+      attack: { file: 'Attack.png', frames: 4, fps: 12, loop: false, heightMult: 1.62 * horseScaleMult },
+      hurt: { file: 'Hurt.png', frames: 3, fps: 9, loop: false, heightMult: 1.58 * horseScaleMult }
     });
 
     const groundY = 390;
@@ -623,8 +624,8 @@
       return {
         x: 640,
         y: groundY,
-        w: 118,
-        h: 138,
+        w: Math.round(118 * horseScaleMult),
+        h: Math.round(138 * horseScaleMult),
         facing: 1,
         isMounted: false,
         riderlessRunning: false,
@@ -745,7 +746,7 @@
       isGrounded = true;
       vy = 0;
       anchor.x = horse.x;
-      anchor.y = groundY - 52;
+      anchor.y = groundY - 70;
       currentState = 'idle';
       comboStep = 0;
       nextAttackQueued = false;
@@ -1115,10 +1116,10 @@
 
     function getHorseMountBox() {
       return {
-        x: horse.x - 42,
-        y: horse.y - 115,
-        w: 84,
-        h: 65
+        x: horse.x - Math.round(42 * horseScaleMult),
+        y: horse.y - Math.round(145 * horseScaleMult),
+        w: Math.round(84 * horseScaleMult),
+        h: Math.round(85 * horseScaleMult)
       };
     }
 
@@ -1132,9 +1133,9 @@
       const minFrame = anim && anim.frames > 1 ? 1 : 0;
       if (activeFrame < minFrame) return null;
 
-      const reach = 122;
-      const h = 132;
-      const boxY = horse.y - 122;
+      const reach = Math.round(122 * horseScaleMult);
+      const h = Math.round(132 * horseScaleMult);
+      const boxY = horse.y - Math.round(145 * horseScaleMult);
       const boxX = facing === 1
         ? horse.x + 12
         : horse.x - 12 - reach;
@@ -1172,10 +1173,10 @@
     function getPlayerHurtbox() {
       if (horse.isMounted) {
         return {
-          x: horse.x - 32,
-          y: horse.y - 135,
-          w: 64,
-          h: 135
+          x: horse.x - Math.round(32 * horseScaleMult),
+          y: horse.y - Math.round(135 * horseScaleMult),
+          w: Math.round(64 * horseScaleMult),
+          h: Math.round(135 * horseScaleMult)
         };
       }
       return {
@@ -1255,7 +1256,7 @@
         horse.x = anchor.x;
         horse.y = groundY;
         horse.facing = facing;
-        anchor.y = groundY - 52;
+        anchor.y = groundY - 70;
 
         if (horse.state !== 'hurt' && horse.state !== 'attack') {
           horse.state = dirX !== 0 ? 'run' : 'mountedIdle';
@@ -1679,7 +1680,7 @@
 
     function drawHorse() {
       const screenX = horse.x - cameraX;
-      if (screenX < -220 || screenX > canvas.width + 220) return;
+      if (screenX < -280 || screenX > canvas.width + 280) return;
 
       const anim = horseAnims[horse.state] || horseAnims.idle;
       const useSprite = anim.loaded && anim.image.width > 0;
@@ -1696,14 +1697,16 @@
           -drawW / 2, -drawH, drawW, drawH
         );
       } else {
+        const w = horse.w;
+        const h = horse.h;
         ctx.fillStyle = horse.state === 'hurt' ? '#fde047' : '#f8fafc';
         ctx.strokeStyle = '#18181b';
         ctx.lineWidth = 2;
-        ctx.fillRect(-48, -96, 96, 46);
-        ctx.strokeRect(-48, -96, 96, 46);
-        ctx.fillRect(-38, -50, 14, 50);
-        ctx.fillRect(24, -50, 14, 50);
-        ctx.fillRect(36, -118, 26, 36);
+        ctx.fillRect(-w * 0.4, -h * 0.7, w * 0.8, h * 0.34);
+        ctx.strokeRect(-w * 0.4, -h * 0.7, w * 0.8, h * 0.34);
+        ctx.fillRect(-w * 0.32, -h * 0.36, w * 0.12, h * 0.36);
+        ctx.fillRect(w * 0.2, -h * 0.36, w * 0.12, h * 0.36);
+        ctx.fillRect(w * 0.3, -h * 0.86, w * 0.22, h * 0.26);
       }
       ctx.restore();
 
