@@ -1057,16 +1057,16 @@
       enemy.evadeCooldown = 2.6;
       enemy.retreatTimer = 0;
       enemy.lungeVx = 0;
-      enemy.decisionLockTimer = 0.28;
+      enemy.decisionLockTimer = 0.24;
       enemy.aiState = 'evade';
       enemy.animKey = 'walk';
     }
 
     function startEnemyRetreat(dirToPlayer) {
       enemy.facing = dirToPlayer;
-      enemy.retreatTimer = 0.35;
+      enemy.retreatTimer = 0.32;
       enemy.lungeVx = 0;
-      enemy.decisionLockTimer = 0.35;
+      enemy.decisionLockTimer = 0.28;
       enemy.aiState = 'retreat';
       enemy.animKey = 'walk';
     }
@@ -1110,6 +1110,15 @@
 
       if (
         enemy.retreatTimer <= 0 &&
+        dist < 52 &&
+        (enemy.cooldownTimer > 0.12 || samuraiAttacking)
+      ) {
+        startEnemyRetreat(dirToPlayer);
+        return 'retreat';
+      }
+
+      if (
+        enemy.retreatTimer <= 0 &&
         samuraiAttacking &&
         dist < 95 &&
         enemy.mindset === 'cautious' &&
@@ -1119,7 +1128,7 @@
         return 'retreat';
       }
 
-      enemy.decisionLockTimer = 0.16;
+      enemy.decisionLockTimer = 0.12;
       return 'approach';
     }
 
@@ -1170,18 +1179,22 @@
         const dx = anchor.x - enemy.x;
         const dist = Math.abs(dx);
         const dirToPlayer = dx >= 0 ? 1 : -1;
+        const prevX = enemy.x;
 
         updateMindset(dt, dist);
 
         if (enemy.aiState === 'evade') {
-          enemy.animKey = 'walk';
           enemy.facing = dirToPlayer;
           enemy.x += enemy.evadeDir * enemy.evadeSpeed * dt;
+          enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
           enemy.evadeTimer -= dt;
-          if (enemy.evadeTimer <= 0) {
+          const hitWall = enemy.x <= 120 || enemy.x >= canvas.width - 60;
+          if (enemy.evadeTimer <= 0 || hitWall) {
+            enemy.evadeTimer = 0;
+            enemy.decisionLockTimer = 0;
             enemy.aiState = 'approach';
-            enemy.decisionLockTimer = 0.2;
           }
+          enemy.animKey = Math.abs(enemy.x - prevX) > 0.05 ? 'walk' : 'idle';
         } else if (enemy.aiState === 'windup') {
           enemy.animKey = 'idle';
           if (dist > 10) enemy.facing = dirToPlayer;
@@ -1215,13 +1228,17 @@
             }
           }
         } else if (enemy.aiState === 'retreat' && enemy.retreatTimer > 0) {
-          enemy.animKey = 'walk';
           enemy.facing = dirToPlayer;
           enemy.x -= dirToPlayer * enemy.retreatSpeed * dt;
-          if (enemy.x <= 125 || enemy.x >= canvas.width - 65) {
+          enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
+          enemy.retreatTimer -= dt;
+          const hitWall = enemy.x <= 120 || enemy.x >= canvas.width - 60;
+          if (enemy.retreatTimer <= 0 || hitWall) {
             enemy.retreatTimer = 0;
+            enemy.decisionLockTimer = 0;
             enemy.aiState = 'approach';
           }
+          enemy.animKey = Math.abs(enemy.x - prevX) > 0.05 ? 'walk' : 'idle';
         } else {
           const canAttackNow = dist <= enemy.heavyAttackRange && enemy.cooldownTimer <= 0;
           if (enemy.decisionLockTimer <= 0 || canAttackNow) {
@@ -1232,16 +1249,15 @@
           }
 
           if (enemy.aiState === 'approach') {
-            enemy.animKey = 'walk';
             enemy.facing = dirToPlayer;
             const speedMult = enemy.mindset === 'aggressive' ? 1.18 : 1.0;
-            if (dist > enemy.preferredRange * 0.75) {
+            const targetDist = enemy.cooldownTimer > 0 ? enemy.preferredRange * 1.15 : enemy.preferredRange * 0.78;
+            if (dist > targetDist) {
               enemy.x += dirToPlayer * enemy.chaseSpeed * speedMult * dt;
-            } else {
-              enemy.animKey = 'idle';
             }
+            enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
+            enemy.animKey = Math.abs(enemy.x - prevX) > 0.05 ? 'walk' : 'idle';
           } else if (enemy.aiState === 'patrol') {
-            enemy.animKey = 'walk';
             enemy.facing = enemy.patrolDir;
             enemy.x += enemy.patrolDir * enemy.patrolSpeed * dt;
 
@@ -1252,10 +1268,11 @@
               enemy.x = enemy.patrolMaxX;
               enemy.patrolDir = -1;
             }
+            enemy.animKey = Math.abs(enemy.x - prevX) > 0.05 ? 'walk' : 'idle';
+          } else {
+            enemy.animKey = 'idle';
           }
         }
-
-        enemy.x = Math.max(120, Math.min(canvas.width - 60, enemy.x));
       }
 
       if (enemy.animKey !== enemy.prevAnimKey) {
@@ -1292,8 +1309,8 @@
             startEnemyWindup(dx >= 0 ? 1 : -1, false);
           } else {
             enemy.aiState = 'approach';
-            enemy.decisionLockTimer = 0.22;
-            enemy.animKey = 'walk';
+            enemy.decisionLockTimer = 0.12;
+            enemy.animKey = 'idle';
           }
           enemy.frameIndex = 0;
           enemy.elapsed = 0;
