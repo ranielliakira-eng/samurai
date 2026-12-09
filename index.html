@@ -325,6 +325,182 @@
   </div>
 
   <script>
+    const AudioEngine = (() => {
+      let ctx = null;
+      let bgmTimer = null;
+      let bgmPlaying = false;
+      let muted = false;
+      let lastStepAt = 0;
+
+      function ensureContext() {
+        if (!ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) ctx = new AudioCtx();
+        }
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        return ctx;
+      }
+
+      function createNoiseBuffer(audioCtx, durationSec) {
+        const sampleRate = audioCtx.sampleRate;
+        const length = Math.max(1, Math.floor(sampleRate * durationSec));
+        const buffer = audioCtx.createBuffer(1, length, sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < length; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        return buffer;
+      }
+
+      function playStep(running = false) {
+        if (muted) return;
+        const audioCtx = ensureContext();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const intervalMs = running ? 145 : 235;
+        const nowMs = performance.now();
+        if (nowMs - lastStepAt < intervalMs) return;
+        lastStepAt = nowMs;
+
+        const dur = running ? 0.055 : 0.07;
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = createNoiseBuffer(audioCtx, dur);
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(running ? 620 : 440, now);
+        filter.Q.setValueAtTime(1.8, now);
+
+        const gain = audioCtx.createGain();
+        const peak = running ? 0.14 : 0.09;
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(peak, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        noise.start(now);
+        noise.stop(now + dur);
+      }
+
+      function playSlash(stage = 1, isEnemy = false) {
+        if (muted) return;
+        const audioCtx = ensureContext();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const dur = stage === 3 ? 0.22 : 0.14;
+
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = createNoiseBuffer(audioCtx, dur);
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        const baseFreq = isEnemy ? 780 : stage === 1 ? 950 : stage === 2 ? 1200 : 1550;
+        const endFreq = isEnemy ? 240 : stage === 3 ? 280 : 340;
+        filter.frequency.setValueAtTime(baseFreq, now);
+        filter.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+        filter.Q.setValueAtTime(2.4, now);
+
+        const slashGain = audioCtx.createGain();
+        const vol = isEnemy ? 0.2 : stage === 3 ? 0.26 : 0.2;
+        slashGain.gain.setValueAtTime(0.001, now);
+        slashGain.gain.linearRampToValueAtTime(vol, now + 0.012);
+        slashGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        noise.connect(filter);
+        filter.connect(slashGain);
+        slashGain.connect(audioCtx.destination);
+        noise.start(now);
+        noise.stop(now + dur);
+
+        if (stage === 3 || isEnemy) {
+          const osc = audioCtx.createOscillator();
+          const oscGain = audioCtx.createGain();
+          osc.type = isEnemy ? 'sawtooth' : 'triangle';
+          const startPitch = isEnemy ? 190 : 250;
+          osc.frequency.setValueAtTime(startPitch, now);
+          osc.frequency.exponentialRampToValueAtTime(65, now + 0.13);
+
+          oscGain.gain.setValueAtTime(0.001, now);
+          oscGain.gain.linearRampToValueAtTime(0.11, now + 0.01);
+          oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+          osc.connect(oscGain);
+          oscGain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        }
+      }
+
+      function playBgmPulse() {
+        if (muted || !bgmPlaying) return;
+        const audioCtx = ensureContext();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const notes = [73.42, 73.42, 87.31, 65.41, 73.42, 98.0, 87.31, 65.41];
+        const stepIndex = Math.floor(performance.now() / 420) % notes.length;
+        const freq = notes[stepIndex];
+
+        const osc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        const gain = audioCtx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(320, now);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.045, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.38);
+      }
+
+      function startBgm() {
+        ensureContext();
+        if (bgmPlaying) return;
+        bgmPlaying = true;
+        playBgmPulse();
+        bgmTimer = setInterval(playBgmPulse, 420);
+      }
+
+      function stopBgm() {
+        bgmPlaying = false;
+        if (bgmTimer) {
+          clearInterval(bgmTimer);
+          bgmTimer = null;
+        }
+      }
+
+      function setMuted(value) {
+        muted = Boolean(value);
+        if (muted) stopBgm();
+      }
+
+      return {
+        ensureContext,
+        playStep,
+        playSlash,
+        startBgm,
+        stopBgm,
+        setMuted
+      };
+    })();
+
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
     const startMenuEl = document.getElementById('start-menu');
@@ -394,8 +570,8 @@
     let isAutoRunning = false;
     let lastMoveDir = 0;
 
-    let facing = 1; // 1 = direita, -1 = esquerda
-    let currentState = 'idle'; // 'idle' | 'attack' | 'hurt' | 'dead'
+    let facing = 1;
+    let currentState = 'idle';
     let prevAnimKey = 'idle';
     let comboStep = 0;
     let nextAttackQueued = false;
@@ -437,8 +613,8 @@
         recoverDuration: 0.42,
         recoverTimer: 0,
         decisionLockTimer: 0,
-        attackVariant: 'normal', // 'normal' | 'heavy'
-        mindset: 'balanced', // 'balanced' | 'aggressive' | 'cautious'
+        attackVariant: 'normal',
+        mindset: 'balanced',
         mindsetTimer: 2.4,
         poise: 45,
         maxPoise: 45,
@@ -448,7 +624,7 @@
         evadeTimer: 0,
         evadeDir: -1,
         evadeSpeed: 380,
-        aiState: 'patrol', // 'patrol' | 'approach' | 'retreat' | 'evade' | 'windup' | 'attack' | 'recover' | 'hurt' | 'dead'
+        aiState: 'patrol',
         animKey: 'walk',
         prevAnimKey: 'walk',
         frameIndex: 0,
@@ -495,6 +671,7 @@
       attackHitApplied = false;
       holdMoveTimer = 0;
       isAutoRunning = false;
+      AudioEngine.playSlash(step + 1, false);
     }
 
     function triggerAttack() {
@@ -537,6 +714,9 @@
       }
 
       currentState = hp === 0 ? 'dead' : 'hurt';
+      if (hp === 0) {
+        AudioEngine.stopBgm();
+      }
     }
 
     function damageEnemy(amount, hitDir, stepUsed = 0) {
@@ -604,6 +784,7 @@
         startMenuEl.classList.add('hidden');
       }
       lastTimestamp = 0;
+      AudioEngine.startBgm();
     }
 
     function openMenu() {
@@ -612,6 +793,7 @@
       keys.run = false;
       syncRunButtonVisual();
       isMenuOpen = true;
+      AudioEngine.stopBgm();
       if (startMenuEl) {
         startMenuEl.classList.remove('hidden');
       }
@@ -643,6 +825,7 @@
       const press = (e) => {
         e.preventDefault();
         if (isMenuOpen) return;
+        AudioEngine.ensureContext();
         el.classList.add('active');
         onChange(true);
       };
@@ -666,6 +849,7 @@
       const down = (e) => {
         e.preventDefault();
         if (isMenuOpen) return;
+        AudioEngine.ensureContext();
         el.classList.add('active');
         onTap();
       };
@@ -713,6 +897,8 @@
         return;
       }
 
+      AudioEngine.ensureContext();
+
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -735,6 +921,7 @@
 
       if (e.code === 'KeyR') {
         resetCharacter();
+        AudioEngine.startBgm();
       }
 
       if (e.code === 'KeyH') {
@@ -754,6 +941,7 @@
     canvas.addEventListener('pointerdown', (e) => {
       if (isMenuOpen) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      AudioEngine.ensureContext();
       triggerAttack();
     });
 
@@ -1010,6 +1198,7 @@
             enemy.cooldownTimer = enemy.attackVariant === 'heavy'
               ? enemy.attackCooldown * 1.25
               : enemy.attackCooldown;
+            AudioEngine.playSlash(enemy.attackVariant === 'heavy' ? 3 : 2, true);
           }
         } else if (enemy.aiState === 'attack') {
           enemy.animKey = 'attack';
@@ -1248,9 +1437,15 @@
         }
 
         if (currentState === 'idle') {
-          const speed = isRunningNow(dirX) ? runSpeed : walkSpeed;
+          const running = isRunningNow(dirX);
+          const speed = running ? runSpeed : walkSpeed;
+          const prevX = anchor.x;
           anchor.x += dirX * speed * dt;
           anchor.x = Math.max(80, Math.min(canvas.width - 80, anchor.x));
+
+          if (isGrounded && dirX !== 0 && Math.abs(anchor.x - prevX) > 0.05) {
+            AudioEngine.playStep(running);
+          }
 
           if (comboStep > 0) {
             comboResetTimer += dtMs;
