@@ -584,6 +584,7 @@
     const walkSpeed = 200;
     const runSpeed = 360;
     const mountedSpeed = 510;
+    const riderlessRunSpeed = 420;
     const gravity = 1100;
     const jumpForce = 480;
     const COMBO_RESET_DELAY = 700;
@@ -624,6 +625,7 @@
         h: 128,
         facing: 1,
         isMounted: false,
+        riderlessRunning: false,
         state: 'idle',
         prevState: 'idle',
         frameIndex: 0,
@@ -730,10 +732,11 @@
     }
 
     function mountHorse() {
-      if (horse.isMounted || horse.dismountCooldown > 0 || currentState === 'dead' || currentState === 'hurt') {
+      if (horse.isMounted || horse.riderlessRunning || horse.dismountCooldown > 0 || currentState === 'dead' || currentState === 'hurt') {
         return;
       }
       horse.isMounted = true;
+      horse.riderlessRunning = false;
       horse.state = 'mountedIdle';
       horse.frameIndex = 0;
       horse.elapsed = 0;
@@ -752,6 +755,7 @@
     function dismountHorse() {
       if (!horse.isMounted) return;
       horse.isMounted = false;
+      horse.riderlessRunning = false;
       horse.dismountCooldown = 0.45;
       horse.x = anchor.x;
       horse.y = groundY;
@@ -820,6 +824,7 @@
     function takeDamage(amount = 20, knockbackDir = 0) {
       if (currentState === 'dead' || invulnTimer > 0) return;
 
+      const wasMounted = horse.isMounted;
       hp = Math.max(0, hp - amount);
       invulnTimer = 0.55;
       nextAttackQueued = false;
@@ -828,6 +833,24 @@
       elapsed = 0;
       holdMoveTimer = 0;
       isAutoRunning = false;
+
+      if (hp === 0 && wasMounted) {
+        const runDir = knockbackDir !== 0 ? knockbackDir : (facing || 1);
+        horse.isMounted = false;
+        horse.riderlessRunning = true;
+        horse.facing = runDir;
+        horse.state = 'run';
+        horse.frameIndex = 0;
+        horse.elapsed = 0;
+
+        anchor.x = Math.max(minPlayerX, Math.min(maxPlayerX, horse.x + runDir * 28));
+        anchor.y = groundY;
+        vy = 0;
+        isGrounded = true;
+        currentState = 'dead';
+        AudioEngine.stopBgm();
+        return;
+      }
 
       if (knockbackDir !== 0) {
         anchor.x = Math.max(minPlayerX, Math.min(maxPlayerX, anchor.x + knockbackDir * 24));
@@ -843,11 +866,10 @@
         currentState = 'idle';
       } else {
         currentState = hp === 0 ? 'dead' : 'hurt';
-      }
-
-      if (hp === 0) {
-        horse.isMounted = false;
-        AudioEngine.stopBgm();
+        if (hp === 0) {
+          horse.isMounted = false;
+          AudioEngine.stopBgm();
+        }
       }
     }
 
@@ -1191,7 +1213,18 @@
         horse.dismountCooldown = Math.max(0, horse.dismountCooldown - dt);
       }
 
-      if (!horse.isMounted) {
+      if (horse.riderlessRunning) {
+        horse.x += horse.facing * riderlessRunSpeed * dt;
+        if (horse.x <= minPlayerX) {
+          horse.x = minPlayerX;
+          horse.facing = 1;
+        } else if (horse.x >= maxPlayerX) {
+          horse.x = maxPlayerX;
+          horse.facing = -1;
+        }
+        horse.y = groundY;
+        horse.state = 'run';
+      } else if (!horse.isMounted) {
         horse.state = 'idle';
         if (!isGrounded && vy > 0 && currentState !== 'dead' && currentState !== 'hurt') {
           const playerFootBox = {
@@ -1232,7 +1265,7 @@
         } else if (anim.loop) {
           horse.frameIndex = 0;
         } else if (horse.state === 'attack' || horse.state === 'hurt') {
-          horse.state = horse.isMounted ? (dirX !== 0 ? 'run' : 'mountedIdle') : 'idle';
+          horse.state = horse.isMounted ? (dirX !== 0 ? 'run' : 'mountedIdle') : (horse.riderlessRunning ? 'run' : 'idle');
           horse.frameIndex = 0;
           horse.elapsed = 0;
         }
@@ -1663,7 +1696,7 @@
       }
       ctx.restore();
 
-      if (!horse.isMounted) {
+      if (!horse.isMounted && !horse.riderlessRunning) {
         ctx.fillStyle = '#fde68a';
         ctx.font = '12px sans-serif';
         ctx.textAlign = 'center';
