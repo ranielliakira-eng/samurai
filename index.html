@@ -615,6 +615,7 @@
     let lastTimestamp = 0;
     let showHitboxes = false;
     let attackHitApplied = false;
+    const mountedHitTargets = new Set();
 
     const keys = { left: false, right: false, run: false };
 
@@ -750,6 +751,7 @@
       nextAttackQueued = false;
       holdMoveTimer = 0;
       isAutoRunning = false;
+      mountedHitTargets.clear();
       AudioEngine.playStep(true, true);
     }
 
@@ -766,6 +768,7 @@
       anchor.y = groundY - 8;
       vy = -jumpForce * 0.92;
       isGrounded = false;
+      mountedHitTargets.clear();
     }
 
     function startAttackStep(step) {
@@ -783,6 +786,7 @@
         horse.state = 'attack';
         horse.frameIndex = 0;
         horse.elapsed = 0;
+        mountedHitTargets.clear();
       }
 
       AudioEngine.playSlash(comboStep + 1, false, horse.isMounted);
@@ -792,7 +796,7 @@
       if (isMenuOpen || currentState === 'dead' || currentState === 'hurt') return;
 
       if (horse.isMounted) {
-        if (currentState !== 'attack') {
+        if (currentState !== 'attack' && horse.state !== 'attack') {
           startAttackStep(0);
         }
         return;
@@ -834,6 +838,7 @@
       elapsed = 0;
       holdMoveTimer = 0;
       isAutoRunning = false;
+      mountedHitTargets.clear();
 
       if (hp === 0 && wasMounted) {
         const runDir = knockbackDir !== 0 ? knockbackDir : (facing || 1);
@@ -934,6 +939,7 @@
       frameIndex = 0;
       elapsed = 0;
       attackHitApplied = false;
+      mountedHitTargets.clear();
       Object.assign(horse, createInitialHorse());
       enemies = createStageEnemies();
     }
@@ -1118,13 +1124,20 @@
 
     function getMountedHitbox() {
       if (!horse.isMounted) return null;
-      const isAttacking = currentState === 'attack' || horse.state === 'attack';
-      const reach = isAttacking ? 115 : 78;
-      const h = isAttacking ? 130 : 105;
-      const boxY = horse.y - 118;
+      const isMountedAttacking = horse.state === 'attack' || currentState === 'attack';
+      if (!isMountedAttacking) return null;
+
+      const anim = horseAnims.attack;
+      const activeFrame = horse.state === 'attack' ? horse.frameIndex : frameIndex;
+      const minFrame = anim && anim.frames > 1 ? 1 : 0;
+      if (activeFrame < minFrame) return null;
+
+      const reach = 122;
+      const h = 132;
+      const boxY = horse.y - 122;
       const boxX = facing === 1
-        ? horse.x + 10
-        : horse.x - 10 - reach;
+        ? horse.x + 12
+        : horse.x - 12 - reach;
       return { x: boxX, y: boxY, w: reach, h };
     }
 
@@ -1266,6 +1279,7 @@
         } else if (anim.loop) {
           horse.frameIndex = 0;
         } else if (horse.state === 'attack' || horse.state === 'hurt') {
+          mountedHitTargets.clear();
           horse.state = horse.isMounted ? (dirX !== 0 ? 'run' : 'mountedIdle') : (horse.riderlessRunning ? 'riderlessRun' : 'idle');
           horse.frameIndex = 0;
           horse.elapsed = 0;
@@ -1595,9 +1609,6 @@
 
     function updateEnemies(dt, dtMs) {
       const swordHitbox = getSwordHitbox();
-      const playerBox = getPlayerHurtbox();
-      const activeDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-      const isGallopingCharge = horse.isMounted && activeDir !== 0;
 
       for (const targetEnemy of enemies) {
         updateSingleEnemyAI(targetEnemy, dt, dtMs);
@@ -1606,16 +1617,15 @@
         const enemyBox = getEnemyHurtbox(targetEnemy);
 
         if (horse.isMounted) {
-          const hitBySlash = swordHitbox && rectsOverlap(swordHitbox, enemyBox);
-          const hitByCharge = isGallopingCharge && rectsOverlap(playerBox, enemyBox);
-          if (hitBySlash || hitByCharge) {
+          if (swordHitbox && !mountedHitTargets.has(targetEnemy) && rectsOverlap(swordHitbox, enemyBox)) {
+            mountedHitTargets.add(targetEnemy);
             damageEnemy(targetEnemy, 999, facing, 2, true);
             AudioEngine.playSlash(3, false, true);
           }
         } else if (swordHitbox && !attackHitApplied && rectsOverlap(swordHitbox, enemyBox)) {
           attackHitApplied = true;
           const dmgByStep = [20, 25, 35];
-          damageEnemy(dmgByStep[comboStep] ?? 20, facing, comboStep, false);
+          damageEnemy(targetEnemy, dmgByStep[comboStep] ?? 20, facing, comboStep, false);
         }
       }
     }
