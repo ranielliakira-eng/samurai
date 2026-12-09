@@ -530,7 +530,7 @@
     const samuraiBasePath = './Assets/Samurai/';
     const enemyBasePath = './Assets/Enemy/';
     const horseBasePath = './Assets/Horse/';
-    const horseScaleMult = 1.35;
+    const horseScaleMult = 1.18125;
 
     function createAnimSet(basePath, configs) {
       const set = {};
@@ -746,7 +746,7 @@
       isGrounded = true;
       vy = 0;
       anchor.x = horse.x;
-      anchor.y = groundY - 70;
+      anchor.y = groundY - 61;
       currentState = 'idle';
       comboStep = 0;
       nextAttackQueued = false;
@@ -1256,7 +1256,7 @@
         horse.x = anchor.x;
         horse.y = groundY;
         horse.facing = facing;
-        anchor.y = groundY - 70;
+        anchor.y = groundY - 61;
 
         if (horse.state !== 'hurt' && horse.state !== 'attack') {
           horse.state = dirX !== 0 ? 'run' : 'mountedIdle';
