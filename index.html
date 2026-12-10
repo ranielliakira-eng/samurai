@@ -746,7 +746,8 @@
         prevState: 'idle',
         frameIndex: 0,
         elapsed: 0,
-        dismountCooldown: 0
+        dismountCooldown: 0,
+        remountCooldown: 0
       };
     }
 
@@ -880,7 +881,14 @@
     }
 
     function mountHorse() {
-      if (horse.isMounted || horse.riderlessRunning || horse.dismountCooldown > 0 || currentState === 'dead' || currentState === 'hurt') {
+      if (
+        horse.isMounted ||
+        horse.riderlessRunning ||
+        horse.dismountCooldown > 0 ||
+        horse.remountCooldown > 0 ||
+        currentState === 'dead' ||
+        currentState === 'hurt'
+      ) {
         return;
       }
       horse.isMounted = true;
@@ -901,16 +909,19 @@
       AudioEngine.playStep(true, true);
     }
 
-    function dismountHorse() {
+    function dismountHorse(pushDir = 0, remountDelay = 0.65) {
       if (!horse.isMounted) return;
+      const dir = pushDir !== 0 ? pushDir : (facing || 1);
       horse.isMounted = false;
       horse.riderlessRunning = false;
       horse.dismountCooldown = 0.45;
+      horse.remountCooldown = Math.max(horse.remountCooldown, remountDelay);
       horse.x = anchor.x;
       horse.y = groundY;
       horse.state = 'idle';
       horse.frameIndex = 0;
       horse.elapsed = 0;
+      anchor.x = Math.max(minPlayerX, Math.min(maxPlayerX, anchor.x + dir * 32));
       anchor.y = groundY - 8;
       vy = -jumpForce * 0.92;
       isGrounded = false;
@@ -961,7 +972,7 @@
     function triggerJump() {
       if (isMenuOpen || isGameOver || currentState === 'dead' || currentState === 'hurt') return;
       if (horse.isMounted) {
-        dismountHorse();
+        dismountHorse(facing, 0.55);
         return;
       }
       if (isGrounded) {
@@ -1031,6 +1042,7 @@
         const runDir = knockbackDir !== 0 ? knockbackDir : (facing || 1);
         horse.isMounted = false;
         horse.riderlessRunning = true;
+        horse.remountCooldown = 999;
         horse.facing = runDir;
         horse.state = 'riderlessRun';
         horse.frameIndex = 0;
@@ -1046,7 +1058,7 @@
       }
 
       if (wasMounted && forceDismount && hp > 0) {
-        dismountHorse();
+        dismountHorse(knockbackDir || facing, 1.1);
         currentState = 'hurt';
         frameIndex = 0;
         elapsed = 0;
@@ -1474,6 +1486,9 @@
       if (horse.dismountCooldown > 0) {
         horse.dismountCooldown = Math.max(0, horse.dismountCooldown - dt);
       }
+      if (horse.remountCooldown > 0) {
+        horse.remountCooldown = Math.max(0, horse.remountCooldown - dt);
+      }
 
       if (horse.riderlessRunning) {
         horse.x += horse.facing * riderlessRunSpeed * dt;
@@ -1488,7 +1503,13 @@
         horse.state = 'riderlessRun';
       } else if (!horse.isMounted) {
         horse.state = 'idle';
-        if (!isGrounded && vy > 0 && currentState !== 'dead' && currentState !== 'hurt') {
+        if (
+          horse.remountCooldown <= 0 &&
+          !isGrounded &&
+          vy > 0 &&
+          currentState !== 'dead' &&
+          currentState !== 'hurt'
+        ) {
           const playerFootBox = {
             x: anchor.x - 20,
             y: anchor.y - 24,
@@ -1999,7 +2020,10 @@
         ctx.fillStyle = '#fde68a';
         ctx.font = '12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Cavalo (Pule sobre ele)', screenX, horse.y - effectiveHorseH - 24);
+        const label = horse.remountCooldown > 0
+          ? `Cavalo (${horse.remountCooldown.toFixed(1)}s)`
+          : 'Cavalo (Pule sobre ele)';
+        ctx.fillText(label, screenX, horse.y - effectiveHorseH - 24);
         ctx.textAlign = 'left';
       }
     }
