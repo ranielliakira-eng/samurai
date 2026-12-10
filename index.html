@@ -823,8 +823,8 @@
         aggroRange: 430,
         attackRange: 92,
         heavyAttackRange: 138,
-        windupDuration: 0.52,
-        attackCooldown: 0.9,
+        windupDuration: 1.0,
+        attackCooldown: 0.95,
         retreatSpeed: 120,
         preferredRange: 84,
         recoverDuration: 0.72,
@@ -1572,6 +1572,7 @@
       targetEnemy.retreatTimer = 0;
       targetEnemy.decisionLockTimer = 0;
       targetEnemy.lungeVx = 0;
+      targetEnemy.knockbackVx = 0;
       targetEnemy.aiState = 'windup';
       targetEnemy.animKey = 'idle';
     }
@@ -1709,7 +1710,9 @@
         targetEnemy.poise = Math.min(targetEnemy.maxPoise, targetEnemy.poise + 24 * dt);
       }
 
-      if (Math.abs(targetEnemy.knockbackVx) > 1) {
+      const freezeRoninWindup = isRonin && targetEnemy.aiState === 'windup';
+
+      if (!freezeRoninWindup && Math.abs(targetEnemy.knockbackVx) > 1) {
         targetEnemy.x += targetEnemy.knockbackVx * dt;
         targetEnemy.knockbackVx *= Math.pow(0.001, dt);
         targetEnemy.x = Math.max(120, Math.min(maxPlayerX, targetEnemy.x));
@@ -1717,7 +1720,7 @@
         targetEnemy.knockbackVx = 0;
       }
 
-      if (targetEnemy.aiState === 'attack' && Math.abs(targetEnemy.lungeVx) > 1) {
+      if (!freezeRoninWindup && targetEnemy.aiState === 'attack' && Math.abs(targetEnemy.lungeVx) > 1) {
         targetEnemy.x += targetEnemy.lungeVx * dt;
         targetEnemy.lungeVx *= Math.pow(0.015, dt);
         targetEnemy.x = Math.max(120, Math.min(maxPlayerX, targetEnemy.x));
@@ -1755,7 +1758,6 @@
           targetEnemy.animKey = Math.abs(targetEnemy.x - prevX) > 0.05 ? 'walk' : 'idle';
         } else if (targetEnemy.aiState === 'windup') {
           targetEnemy.animKey = 'idle';
-          if (!isRonin && dist > 10) targetEnemy.facing = dirToPlayer;
           targetEnemy.windupTimer -= dt;
           if (targetEnemy.windupTimer <= 0) {
             const finalDir = isRonin
@@ -2057,7 +2059,11 @@
       if (isRonin && targetEnemy.aiState === 'windup') {
         const dangerW = 132;
         const dangerX = targetEnemy.facing === 1 ? screenX + 8 : screenX - 8 - dangerW;
-        const pulse = 0.22 + 0.16 * Math.sin(performance.now() * 0.025);
+        const chargeRatio = targetEnemy.windupDuration > 0
+          ? Math.max(0, Math.min(1, 1 - targetEnemy.windupTimer / targetEnemy.windupDuration))
+          : 1;
+        const pulse = 0.2 + 0.18 * Math.sin(performance.now() * 0.024);
+
         ctx.fillStyle = `rgba(239, 68, 68, ${pulse})`;
         ctx.fillRect(dangerX, targetEnemy.y - 128, dangerW, 128);
         ctx.strokeStyle = '#facc15';
@@ -2067,8 +2073,20 @@
         ctx.fillStyle = '#fde047';
         ctx.font = 'bold 12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('ESQUIVE / COSTAS!', dangerX + dangerW / 2, targetEnemy.y - 134);
+        ctx.fillText(
+          `RECUAR / COSTAS (${targetEnemy.windupTimer.toFixed(1)}s)`,
+          dangerX + dangerW / 2,
+          targetEnemy.y - 134
+        );
         ctx.textAlign = 'left';
+
+        const cBarW = 84;
+        const cBarX = screenX - cBarW / 2;
+        const cBarY = targetEnemy.y - targetEnemy.h - 62;
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.9)';
+        ctx.fillRect(cBarX, cBarY, cBarW, 6);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(cBarX, cBarY, cBarW * chargeRatio, 6);
       }
 
       const animSet = isRonin ? roninAnims : enemyAnims;
