@@ -2636,7 +2636,7 @@
           const sx = worldX - cameraX;
           const isBridgeSegment = Math.abs((idx + 4) % 5) === 0;
           const srcX = isBridgeSegment ? gSheet.width * 0.46 : gSheet.width * 0.02;
-          ctx.drawImage(gSheet, srcX, srcY, srcW, srcH, Math.round(sx), groundY - 6, tileW + 1, tileH + 4);
+          ctx.drawImage(gSheet, srcX, srcY, srcW, srcH, Math.round(sx), groundY - 20, tileW + 1, tileH + 4);
         }
       } else {
         ctx.fillStyle = '#44403c';
