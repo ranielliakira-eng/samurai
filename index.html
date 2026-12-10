@@ -73,7 +73,8 @@
       border-color: #f97316;
     }
 
-    .start-menu {
+    .start-menu,
+    .game-over-screen {
       position: absolute;
       inset: 0;
       z-index: 10;
@@ -84,8 +85,48 @@
       overflow: hidden;
     }
 
-    .start-menu.hidden {
+    .start-menu.hidden,
+    .game-over-screen.hidden {
       display: none;
+    }
+
+    .game-over-screen {
+      z-index: 11;
+      background: rgba(9, 9, 11, 0.82);
+      backdrop-filter: blur(3px);
+    }
+
+    .game-over-card {
+      position: relative;
+      z-index: 2;
+      padding: 24px 28px;
+      border-radius: 12px;
+      border: 1px solid rgba(251, 146, 60, 0.35);
+      background: rgba(24, 24, 27, 0.94);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    }
+
+    .game-over-title {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #fca5a5;
+    }
+
+    .game-over-title.victory {
+      color: #fde047;
+    }
+
+    .game-over-stats {
+      margin: 0;
+      font-size: 14px;
+      color: #fde68a;
     }
 
     .start-menu-bg {
@@ -291,6 +332,15 @@
             <button type="button" class="btn-start" id="btn-start">Jogar</button>
           </div>
           <p class="menu-hint">Toque em Jogar ou pressione Enter / Espaço para iniciar</p>
+        </div>
+      </div>
+
+      <div class="game-over-screen hidden" id="game-over-screen" role="dialog" aria-label="Fim de jogo">
+        <div class="game-over-card">
+          <h2 class="game-over-title" id="end-title">Fim de Jogo</h2>
+          <p class="game-over-stats" id="end-kills">Abates: 0</p>
+          <button type="button" class="btn-start" id="btn-restart">Jogar novamente</button>
+          <p class="menu-hint">Pressione Enter ou Espaço para reiniciar</p>
         </div>
       </div>
     </div>
@@ -513,10 +563,15 @@
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
     const startMenuEl = document.getElementById('start-menu');
+    const gameOverScreenEl = document.getElementById('game-over-screen');
+    const endTitleEl = document.getElementById('end-title');
+    const endKillsEl = document.getElementById('end-kills');
     const btnStartEl = document.getElementById('btn-start');
+    const btnRestartEl = document.getElementById('btn-restart');
     const btnOpenMenuEl = document.getElementById('btn-open-menu');
 
     let isMenuOpen = true;
+    let isGameOver = false;
     if (startMenuEl) {
       startMenuEl.classList.remove('hidden');
     }
@@ -789,7 +844,7 @@
     }
 
     function triggerAttack() {
-      if (isMenuOpen || currentState === 'dead' || currentState === 'hurt') return;
+      if (isMenuOpen || isGameOver || currentState === 'dead' || currentState === 'hurt') return;
 
       if (horse.isMounted) {
         if (currentState !== 'attack' && horse.state !== 'attack') {
@@ -809,7 +864,7 @@
     }
 
     function triggerJump() {
-      if (isMenuOpen || currentState === 'dead' || currentState === 'hurt') return;
+      if (isMenuOpen || isGameOver || currentState === 'dead' || currentState === 'hurt') return;
       if (horse.isMounted) {
         dismountHorse();
         return;
@@ -819,6 +874,38 @@
         isGrounded = false;
         holdMoveTimer = 0;
         isAutoRunning = false;
+      }
+    }
+
+    function showEndScreen(mode = 'gameover') {
+      isGameOver = true;
+      keys.left = false;
+      keys.right = false;
+      keys.run = false;
+      if (endTitleEl) {
+        const isVictory = mode === 'victory';
+        endTitleEl.textContent = isVictory ? 'Vitória!' : 'Fim de Jogo';
+        endTitleEl.classList.toggle('victory', isVictory);
+      }
+      if (endKillsEl) {
+        endKillsEl.textContent = `Abates: ${killCount}`;
+      }
+      if (gameOverScreenEl) {
+        gameOverScreenEl.classList.remove('hidden');
+      }
+    }
+
+    function hideEndScreen() {
+      isGameOver = false;
+      if (gameOverScreenEl) {
+        gameOverScreenEl.classList.add('hidden');
+      }
+    }
+
+    function checkAllEnemiesDefeated() {
+      if (isGameOver || isMenuOpen || currentState === 'dead') return;
+      if (enemies.length > 0 && enemies.every((enemy) => enemy.aiState === 'dead')) {
+        showEndScreen('victory');
       }
     }
 
@@ -896,6 +983,7 @@
         targetEnemy.animKey = 'dead';
         targetEnemy.frameIndex = 0;
         targetEnemy.elapsed = 0;
+        checkAllEnemiesDefeated();
         return;
       }
 
@@ -914,6 +1002,7 @@
     }
 
     function resetCharacter() {
+      hideEndScreen();
       hp = 100;
       invulnTimer = 0;
       killCount = 0;
@@ -950,7 +1039,18 @@
       AudioEngine.startBgm();
     }
 
+    function restartGame() {
+      resetCharacter();
+      isMenuOpen = false;
+      if (startMenuEl) {
+        startMenuEl.classList.add('hidden');
+      }
+      lastTimestamp = 0;
+      AudioEngine.startBgm();
+    }
+
     function openMenu() {
+      hideEndScreen();
       keys.left = false;
       keys.right = false;
       keys.run = false;
@@ -980,7 +1080,7 @@
 
       const press = (e) => {
         e.preventDefault();
-        if (isMenuOpen) return;
+        if (isMenuOpen || isGameOver) return;
         AudioEngine.ensureContext();
         el.classList.add('active');
         onChange(true);
@@ -1004,7 +1104,7 @@
 
       const down = (e) => {
         e.preventDefault();
-        if (isMenuOpen) return;
+        if (isMenuOpen || isGameOver) return;
         AudioEngine.ensureContext();
         el.classList.add('active');
         onTap();
@@ -1023,6 +1123,9 @@
 
     if (btnStartEl) {
       btnStartEl.addEventListener('click', startGame);
+    }
+    if (btnRestartEl) {
+      btnRestartEl.addEventListener('click', restartGame);
     }
     if (btnOpenMenuEl) {
       btnOpenMenuEl.addEventListener('click', openMenu);
@@ -1044,6 +1147,14 @@
         if (e.code === 'Enter' || e.code === 'Space') {
           e.preventDefault();
           startGame();
+        }
+        return;
+      }
+
+      if (isGameOver) {
+        if (e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR') {
+          e.preventDefault();
+          restartGame();
         }
         return;
       }
@@ -1088,7 +1199,7 @@
     });
 
     canvas.addEventListener('pointerdown', (e) => {
-      if (isMenuOpen) return;
+      if (isMenuOpen || isGameOver) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       AudioEngine.ensureContext();
       triggerAttack();
@@ -1830,7 +1941,7 @@
     }
 
     function updateAndRender(dt, dtMs) {
-      if (!isMenuOpen) {
+      if (!isMenuOpen && !isGameOver) {
         if (invulnTimer > 0) {
           invulnTimer = Math.max(0, invulnTimer - dt);
         }
@@ -1936,13 +2047,14 @@
             elapsed = 0;
           } else if (currentState === 'dead') {
             frameIndex = anim.frames - 1;
+            showEndScreen('gameover');
           }
         }
 
         updateEnemies(dt, dtMs);
       }
 
-      const activeDir = isMenuOpen ? 0 : ((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
+      const activeDir = (isMenuOpen || isGameOver) ? 0 : ((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
       const animKey = getActiveAnimKey(activeDir);
       const swordHitbox = getSwordHitbox();
 
