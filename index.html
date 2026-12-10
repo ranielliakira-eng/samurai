@@ -525,6 +525,7 @@
     const enemyBasePath = './Assets/Enemy/';
     const horseBasePath = './Assets/Horse/';
     const horseScaleMult = 1.18125;
+    const reducedHorseAnimMult = 0.20;
 
     function createAnimSet(basePath, configs) {
       const set = {};
@@ -563,11 +564,11 @@
     });
 
     const horseAnims = createAnimSet(horseBasePath, {
-      idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.45 * horseScaleMult },
-      mountedIdle: { file: 'Mounted_Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.45 * horseScaleMult },
+      idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.45 * horseScaleMult * reducedHorseAnimMult },
+      mountedIdle: { file: 'Mounted_Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.45 * horseScaleMult * reducedHorseAnimMult },
       run: { file: 'MountedRun.png', frames: 5, fps: 11, loop: true, heightMult: 1.45 * horseScaleMult },
       riderlessRun: { file: 'Run.png', frames: 5, fps: 11, loop: true, heightMult: 1.45 * horseScaleMult },
-      attack: { file: 'Attack.png', frames: 4, fps: 12, loop: false, heightMult: 1.45 * horseScaleMult },
+      attack: { file: 'Attack.png', frames: 4, fps: 12, loop: false, heightMult: 1.45 * horseScaleMult * reducedHorseAnimMult },
       hurt: { file: 'Hurt.png', frames: 3, fps: 9, loop: false, heightMult: 1.45 * horseScaleMult }
     });
 
@@ -1093,12 +1094,20 @@
       triggerAttack();
     });
 
+    function getHorseScaleFactorForState(stateName) {
+      if (stateName === 'idle' || stateName === 'mountedIdle' || stateName === 'attack') {
+        return reducedHorseAnimMult;
+      }
+      return 1.0;
+    }
+
     function getHorseMountBox() {
-      const w = Math.round(66 * horseScaleMult);
-      const h = Math.round(64 * horseScaleMult);
+      const factor = getHorseScaleFactorForState(horse.state);
+      const w = Math.max(14, Math.round(66 * horseScaleMult * factor));
+      const h = Math.max(14, Math.round(64 * horseScaleMult * factor));
       return {
         x: horse.x - Math.round(w / 2),
-        y: horse.y - Math.round(118 * horseScaleMult),
+        y: horse.y - Math.round(118 * horseScaleMult * factor),
         w,
         h
       };
@@ -1115,12 +1124,13 @@
       const maxFrame = anim && anim.frames > 2 ? 2 : 1;
       if (activeFrame < minFrame || activeFrame > maxFrame) return null;
 
-      const reach = Math.round(88 * horseScaleMult);
-      const h = Math.round(96 * horseScaleMult);
-      const boxY = horse.y - Math.round(134 * horseScaleMult);
+      const factor = getHorseScaleFactorForState('attack');
+      const reach = Math.max(18, Math.round(88 * horseScaleMult * factor));
+      const h = Math.max(18, Math.round(96 * horseScaleMult * factor));
+      const boxY = horse.y - Math.round(134 * horseScaleMult * factor);
       const boxX = facing === 1
-        ? horse.x + 8
-        : horse.x - 8 - reach;
+        ? horse.x + Math.round(8 * factor)
+        : horse.x - Math.round(8 * factor) - reach;
       return { x: boxX, y: boxY, w: reach, h };
     }
 
@@ -1154,8 +1164,9 @@
 
     function getPlayerHurtbox() {
       if (horse.isMounted) {
-        const w = Math.round(58 * horseScaleMult);
-        const h = Math.round(112 * horseScaleMult);
+        const factor = getHorseScaleFactorForState(horse.state);
+        const w = Math.max(14, Math.round(58 * horseScaleMult * factor));
+        const h = Math.max(24, Math.round(112 * horseScaleMult * factor));
         return {
           x: horse.x - Math.round(w / 2),
           y: horse.y - h,
@@ -1668,6 +1679,8 @@
 
       const anim = horseAnims[horse.state] || horseAnims.idle;
       const useSprite = anim.loaded && anim.image.width > 0;
+      const factor = getHorseScaleFactorForState(horse.state);
+      const effectiveHorseH = horse.h * factor;
 
       ctx.save();
       ctx.translate(screenX, horse.y);
@@ -1681,8 +1694,8 @@
           -drawW / 2, -drawH, drawW, drawH
         );
       } else {
-        const w = horse.w;
-        const h = horse.h;
+        const w = horse.w * factor;
+        const h = effectiveHorseH;
         ctx.fillStyle = horse.state === 'hurt' ? '#fde047' : '#f8fafc';
         ctx.strokeStyle = '#18181b';
         ctx.lineWidth = 2;
@@ -1698,7 +1711,7 @@
         ctx.fillStyle = '#fde68a';
         ctx.font = '12px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('Cavalo (Pule sobre ele)', screenX, horse.y - horse.h - 24);
+        ctx.fillText('Cavalo (Pule sobre ele)', screenX, horse.y - effectiveHorseH - 24);
         ctx.textAlign = 'left';
       }
     }
