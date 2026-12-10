@@ -563,12 +563,12 @@
     });
 
     const horseAnims = createAnimSet(horseBasePath, {
-      idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.42 * horseScaleMult },
-      mountedIdle: { file: 'Mounted_Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.56 * horseScaleMult },
-      run: { file: 'MountedRun.png', frames: 5, fps: 11, loop: true, heightMult: 1.56 * horseScaleMult },
-      riderlessRun: { file: 'Run.png', frames: 5, fps: 11, loop: true, heightMult: 1.42 * horseScaleMult },
-      attack: { file: 'Attack.png', frames: 4, fps: 12, loop: false, heightMult: 1.62 * horseScaleMult },
-      hurt: { file: 'Hurt.png', frames: 3, fps: 9, loop: false, heightMult: 1.58 * horseScaleMult }
+      idle: { file: 'Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.45 * horseScaleMult },
+      mountedIdle: { file: 'Mounted_Idle.png', frames: 4, fps: 5, loop: true, heightMult: 1.45 * horseScaleMult },
+      run: { file: 'MountedRun.png', frames: 5, fps: 11, loop: true, heightMult: 1.45 * horseScaleMult },
+      riderlessRun: { file: 'Run.png', frames: 5, fps: 11, loop: true, heightMult: 1.45 * horseScaleMult },
+      attack: { file: 'Attack.png', frames: 4, fps: 12, loop: false, heightMult: 1.45 * horseScaleMult },
+      hurt: { file: 'Hurt.png', frames: 3, fps: 9, loop: false, heightMult: 1.45 * horseScaleMult }
     });
 
     const groundY = 390;
@@ -1094,11 +1094,13 @@
     });
 
     function getHorseMountBox() {
+      const w = Math.round(66 * horseScaleMult);
+      const h = Math.round(64 * horseScaleMult);
       return {
-        x: horse.x - Math.round(42 * horseScaleMult),
-        y: horse.y - Math.round(145 * horseScaleMult),
-        w: Math.round(84 * horseScaleMult),
-        h: Math.round(85 * horseScaleMult)
+        x: horse.x - Math.round(w / 2),
+        y: horse.y - Math.round(118 * horseScaleMult),
+        w,
+        h
       };
     }
 
@@ -1110,14 +1112,15 @@
       const anim = horseAnims.attack;
       const activeFrame = horse.state === 'attack' ? horse.frameIndex : frameIndex;
       const minFrame = anim && anim.frames > 1 ? 1 : 0;
-      if (activeFrame < minFrame) return null;
+      const maxFrame = anim && anim.frames > 2 ? 2 : 1;
+      if (activeFrame < minFrame || activeFrame > maxFrame) return null;
 
-      const reach = Math.round(122 * horseScaleMult);
-      const h = Math.round(132 * horseScaleMult);
-      const boxY = horse.y - Math.round(145 * horseScaleMult);
+      const reach = Math.round(88 * horseScaleMult);
+      const h = Math.round(96 * horseScaleMult);
+      const boxY = horse.y - Math.round(134 * horseScaleMult);
       const boxX = facing === 1
-        ? horse.x + 12
-        : horse.x - 12 - reach;
+        ? horse.x + 8
+        : horse.x - 8 - reach;
       return { x: boxX, y: boxY, w: reach, h };
     }
 
@@ -1151,11 +1154,13 @@
 
     function getPlayerHurtbox() {
       if (horse.isMounted) {
+        const w = Math.round(58 * horseScaleMult);
+        const h = Math.round(112 * horseScaleMult);
         return {
-          x: horse.x - Math.round(32 * horseScaleMult),
-          y: horse.y - Math.round(135 * horseScaleMult),
-          w: Math.round(64 * horseScaleMult),
-          h: Math.round(135 * horseScaleMult)
+          x: horse.x - Math.round(w / 2),
+          y: horse.y - h,
+          w,
+          h
         };
       }
       return {
@@ -1938,10 +1943,17 @@
       drawSamurai(animKey);
 
       if (showHitboxes) {
-        const mountBox = getHorseMountBox();
-        ctx.strokeStyle = '#f59e0b';
+        const playerHurtbox = getPlayerHurtbox();
+        ctx.strokeStyle = '#22c55e';
         ctx.lineWidth = 2;
-        ctx.strokeRect(mountBox.x - cameraX, mountBox.y, mountBox.w, mountBox.h);
+        ctx.strokeRect(playerHurtbox.x - cameraX, playerHurtbox.y, playerHurtbox.w, playerHurtbox.h);
+
+        if (!horse.isMounted && !horse.riderlessRunning) {
+          const mountBox = getHorseMountBox();
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(mountBox.x - cameraX, mountBox.y, mountBox.w, mountBox.h);
+        }
 
         for (const targetEnemy of enemies) {
           const enemyBox = getEnemyHurtbox(targetEnemy);
