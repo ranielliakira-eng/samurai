@@ -651,13 +651,15 @@
     // --- CONFIGURAÇÃO DA IA ---
     let aiEnabled = false;
     const aiModes = [
-      { id: 'normal', label: 'Normal', attackDist: 68, runAlways: true, dodgeWindup: true, useHorse: true, attackCooldown: 0.16 },
-      { id: 'aggressive', label: 'Agressiva', attackDist: 76, runAlways: true, dodgeWindup: false, useHorse: true, attackCooldown: 0.08 },
-      { id: 'cautious', label: 'Cautelosa', attackDist: 62, runAlways: false, dodgeWindup: true, useHorse: true, attackCooldown: 0.24 }
+      { id: 'normal', label: 'Normal', attackDist: 70, runAlways: true, dodgeWindup: true, useHorse: true, attackCooldown: 0.14 },
+      { id: 'aggressive', label: 'Agressiva', attackDist: 76, runAlways: true, dodgeWindup: true, useHorse: true, attackCooldown: 0.08 },
+      { id: 'cautious', label: 'Cautelosa', attackDist: 64, runAlways: false, dodgeWindup: true, useHorse: true, attackCooldown: 0.22 }
     ];
     let aiModeIndex = 0;
     let aiAttackTimer = 0;
     let aiJumpCooldown = 0;
+    let aiCrossTimer = 0;
+    let aiCrossTargetX = null;
 
     function syncAiUI() {
       if (btnAiToggleEl) {
@@ -675,6 +677,8 @@
       keys.left = false;
       keys.right = false;
       keys.run = false;
+      aiCrossTimer = 0;
+      aiCrossTargetX = null;
       syncAiUI();
 
       if (aiEnabled) {
@@ -1441,6 +1445,8 @@
       killCount = 0;
       dangerTimer = 0;
       dangerTriggered = false;
+      aiCrossTimer = 0;
+      aiCrossTargetX = null;
       anchor.x = 260;
       anchor.y = groundY;
       cameraX = 0;
@@ -1494,6 +1500,8 @@
       keys.left = false;
       keys.right = false;
       keys.run = false;
+      aiCrossTimer = 0;
+      aiCrossTargetX = null;
       isMenuOpen = true;
       AudioEngine.stopBgm();
       if (startMenuEl) {
@@ -1507,12 +1515,20 @@
 
       if (aiAttackTimer > 0) aiAttackTimer = Math.max(0, aiAttackTimer - dt);
       if (aiJumpCooldown > 0) aiJumpCooldown = Math.max(0, aiJumpCooldown - dt);
+      if (aiCrossTimer > 0) {
+        aiCrossTimer = Math.max(0, aiCrossTimer - dt);
+        if (aiCrossTimer <= 0) aiCrossTargetX = null;
+      }
 
       keys.left = false;
       keys.right = false;
       keys.run = false;
 
-      if (currentState === 'dead' || currentState === 'hurt') return;
+      if (currentState === 'dead' || currentState === 'hurt') {
+        aiCrossTimer = 0;
+        aiCrossTargetX = null;
+        return;
+      }
 
       const cfg = aiModes[aiModeIndex];
 
@@ -1539,7 +1555,40 @@
         }
       }
 
-      // 3. Montar no cavalo se estiver perto e sem inimigo colado
+      // 3. Se estiver comprometida em ultrapassar para as costas do Ronin, completar a travessia sem travar no meio!
+      if (aiCrossTimer > 0 && aiCrossTargetX !== null && nearestEnemy && nearestEnemy.type === 'ronin') {
+        const dxTarget = aiCrossTargetX - anchor.x;
+        const alreadyBehind = (anchor.x - nearestEnemy.x) * nearestEnemy.facing < -24;
+
+        if (alreadyBehind || Math.abs(dxTarget) <= 18) {
+          aiCrossTimer = 0;
+          aiCrossTargetX = null;
+          facing = nearestEnemy.x >= anchor.x ? 1 : -1;
+          if (aiAttackTimer <= 0) {
+            triggerAttack();
+            aiAttackTimer = cfg.attackCooldown;
+          }
+          return;
+        }
+
+        const crossDir = dxTarget >= 0 ? 1 : -1;
+        if (crossDir > 0) keys.right = true;
+        else keys.left = true;
+        keys.run = true;
+
+        // Se montada, desmonta pulando para atravessar por cima; no chão, pula ao se aproximar do Ronin
+        if (horse.isMounted) {
+          facing = crossDir;
+          triggerJump();
+          aiJumpCooldown = 0.7;
+        } else if (isGrounded && aiJumpCooldown <= 0 && nearestDist < 175) {
+          triggerJump();
+          aiJumpCooldown = 0.85;
+        }
+        return;
+      }
+
+      // 4. Montar no cavalo se estiver perto e sem inimigo colado
       if (
         cfg.useHorse &&
         !horse.isMounted &&
@@ -1562,31 +1611,67 @@
         }
       }
 
-      // 4. Combate contra inimigo próximo
+      // 5. Combate contra inimigo próximo
       if (nearestEnemy && nearestDist <= 420) {
         const dx = nearestEnemy.x - anchor.x;
         const dirToEnemy = dx >= 0 ? 1 : -1;
         const isRonin = nearestEnemy.type === 'ronin';
         const enemyCharging = nearestEnemy.aiState === 'windup';
+        const enemySwingingHeavy = nearestEnemy.aiState === 'attack' && nearestEnemy.attackVariant === 'heavy';
         const inFrontOfEnemy = (anchor.x - nearestEnemy.x) * nearestEnemy.facing > 0;
+        const behindEnemy = (anchor.x - nearestEnemy.x) * nearestEnemy.facing < 0;
 
-        // Se o Ronin estiver carregando golpe pesado na nossa frente, recuar ou pular para trás dele
-        if (cfg.dodgeWindup && isRonin && enemyCharging && inFrontOfEnemy && nearestDist < 155) {
-          if (!horse.isMounted && isGrounded && aiJumpCooldown <= 0 && nearestDist < 105) {
-            if (dirToEnemy > 0) keys.right = true;
-            else keys.left = true;
-            keys.run = true;
-            triggerJump();
-            aiJumpCooldown = 1.0;
-          } else {
-            if (dirToEnemy > 0) keys.left = true;
-            else keys.right = true;
-            keys.run = true;
+        // TÁTICA ESPECÍFICA CONTRA O RONIN BLINDADO
+        if (isRonin) {
+          // Se já estamos nas costas dele: colar e bater sem parar (bônus de 1.45x de dano!)
+          if (behindEnemy) {
+            if (nearestDist <= 78) {
+              facing = dirToEnemy;
+              if (aiAttackTimer <= 0) {
+                triggerAttack();
+                aiAttackTimer = cfg.attackCooldown;
+              }
+            } else {
+              if (dirToEnemy > 0) keys.right = true;
+              else keys.left = true;
+              keys.run = true;
+            }
+            return;
           }
-          return;
+
+          // Se estamos na frente dele e ele está carregando ou golpeando pesado: atravessar para as costas!
+          if ((enemyCharging || enemySwingingHeavy) && inFrontOfEnemy && nearestDist < 185) {
+            const behindX = nearestEnemy.x - nearestEnemy.facing * 92;
+            const hasSpaceBehind = behindX >= minPlayerX + 20 && behindX <= maxPlayerX - 20;
+
+            if (hasSpaceBehind) {
+              aiCrossTargetX = behindX;
+              aiCrossTimer = 0.85;
+              const crossDir = behindX >= anchor.x ? 1 : -1;
+              if (crossDir > 0) keys.right = true;
+              else keys.left = true;
+              keys.run = true;
+
+              if (horse.isMounted) {
+                facing = crossDir;
+                triggerJump();
+                aiJumpCooldown = 0.7;
+              } else if (isGrounded && aiJumpCooldown <= 0 && nearestDist < 170) {
+                triggerJump();
+                aiJumpCooldown = 0.85;
+              }
+              return;
+            } else {
+              // Sem espaço atrás (encostado no canto do mapa): recuar para fora da área vermelha
+              if (dirToEnemy > 0) keys.left = true;
+              else keys.right = true;
+              keys.run = true;
+              return;
+            }
+          }
         }
 
-        // Se o Ninja estiver carregando no modo Cauteloso, dar um passo para trás
+        // Contra Ninjas: no modo Cauteloso, dá um passo para trás no windup
         if (cfg.id === 'cautious' && !isRonin && enemyCharging && nearestDist < 95) {
           if (dirToEnemy > 0) keys.left = true;
           else keys.right = true;
@@ -1608,13 +1693,13 @@
         return;
       }
 
-      // 5. Quebrar caixote para recuperar vida se precisar
-      if (hp < 80) {
+      // 6. Quebrar caixote para recuperar vida se precisar
+      if (hp < 85) {
         for (const prop of stageProps) {
           if (!prop.broken && prop.dropType === 'heal') {
             const dxProp = prop.x - anchor.x;
             const distProp = Math.abs(dxProp);
-            if (distProp < 240) {
+            if (distProp < 260) {
               if (distProp > 56) {
                 if (dxProp > 0) keys.right = true;
                 else keys.left = true;
@@ -1632,7 +1717,7 @@
         }
       }
 
-      // 6. Avançar pela fase para encontrar os próximos inimigos
+      // 7. Avançar pela fase para encontrar os próximos inimigos
       if (anchor.x < maxPlayerX - 40) {
         keys.right = true;
         keys.run = cfg.runAlways;
