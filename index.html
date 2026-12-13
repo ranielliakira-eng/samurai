@@ -1555,7 +1555,7 @@
         }
       }
 
-      // 3. Se estiver comprometida em ultrapassar para as costas do Ronin, completar a travessia sem travar no meio!
+      // 3. Se estiver comprometida em ultrapassar para as costas do Ronin, completar a travessia sem desmontar
       if (aiCrossTimer > 0 && aiCrossTargetX !== null && nearestEnemy && nearestEnemy.type === 'ronin') {
         const dxTarget = aiCrossTargetX - anchor.x;
         const alreadyBehind = (anchor.x - nearestEnemy.x) * nearestEnemy.facing < -24;
@@ -1576,12 +1576,8 @@
         else keys.left = true;
         keys.run = true;
 
-        // Se montada, desmonta pulando para atravessar por cima; no chão, pula ao se aproximar do Ronin
-        if (horse.isMounted) {
-          facing = crossDir;
-          triggerJump();
-          aiJumpCooldown = 0.7;
-        } else if (isGrounded && aiJumpCooldown <= 0 && nearestDist < 175) {
+        // Só pula se NÃO estiver montada (no cavalo, atravessar correndo é mais rápido e não desmonta)
+        if (!horse.isMounted && isGrounded && aiJumpCooldown <= 0 && nearestDist < 175) {
           triggerJump();
           aiJumpCooldown = 0.85;
         }
@@ -1621,11 +1617,10 @@
         const inFrontOfEnemy = (anchor.x - nearestEnemy.x) * nearestEnemy.facing > 0;
         const behindEnemy = (anchor.x - nearestEnemy.x) * nearestEnemy.facing < 0;
 
-        // TÁTICA ESPECÍFICA CONTRA O RONIN BLINDADO
+        // TÁTICA ESPECÍFICA CONTRA O RONIN BLINDADO (sem desmontar)
         if (isRonin) {
-          // Se já estamos nas costas dele: colar e bater sem parar (bônus de 1.45x de dano!)
           if (behindEnemy) {
-            if (nearestDist <= 78) {
+            if (nearestDist <= (horse.isMounted ? 88 : 78)) {
               facing = dirToEnemy;
               if (aiAttackTimer <= 0) {
                 triggerAttack();
@@ -1639,9 +1634,8 @@
             return;
           }
 
-          // Se estamos na frente dele e ele está carregando ou golpeando pesado: atravessar para as costas!
-          if ((enemyCharging || enemySwingingHeavy) && inFrontOfEnemy && nearestDist < 185) {
-            const behindX = nearestEnemy.x - nearestEnemy.facing * 92;
+          if ((enemyCharging || enemySwingingHeavy) && inFrontOfEnemy && nearestDist < 195) {
+            const behindX = nearestEnemy.x - nearestEnemy.facing * 95;
             const hasSpaceBehind = behindX >= minPlayerX + 20 && behindX <= maxPlayerX - 20;
 
             if (hasSpaceBehind) {
@@ -1652,17 +1646,12 @@
               else keys.left = true;
               keys.run = true;
 
-              if (horse.isMounted) {
-                facing = crossDir;
-                triggerJump();
-                aiJumpCooldown = 0.7;
-              } else if (isGrounded && aiJumpCooldown <= 0 && nearestDist < 170) {
+              if (!horse.isMounted && isGrounded && aiJumpCooldown <= 0 && nearestDist < 170) {
                 triggerJump();
                 aiJumpCooldown = 0.85;
               }
               return;
             } else {
-              // Sem espaço atrás (encostado no canto do mapa): recuar para fora da área vermelha
               if (dirToEnemy > 0) keys.left = true;
               else keys.right = true;
               keys.run = true;
