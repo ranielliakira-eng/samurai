@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Samurai vs Enemy AI — Fase 3x & Montaria</title>
+  <title>Samurai vs Enemy AI — Fase 3x, 2 Ronins & Boss</title>
   <style>
     * {
       box-sizing: border-box;
@@ -343,7 +343,7 @@
       <div class="start-menu" id="start-menu" role="dialog" aria-label="Menu inicial">
         <img src="./Assets/Capa.png" alt="Capa do jogo Samurai" class="start-menu-bg" />
         <div class="start-menu-overlay">
-          <p class="menu-subtitle">Fase 3x • Ronin (1/3) • Boss (3/3)</p>
+          <p class="menu-subtitle">Fase 3x • 2 Ronins • Boss Final</p>
           <div class="menu-actions">
             <button type="button" class="btn-start" id="btn-start">Jogar</button>
           </div>
@@ -840,14 +840,16 @@
       hurt: { file: 'Hurt.png', frames: 3, fps: 9, loop: false, heightMult: 1.45 * horseScaleMult * reducedHorseAnimMult }
     });
 
-    // --- MAPA TRIPLICADO (1/3 = RONIN, 3/3 = BOSS) ---
+    // --- MAPA TRIPLICADO (1/3 = RONIN 1, ENTRE 2/3 E 3/3 = RONIN 2, 3/3 = BOSS) ---
     const groundY = 390;
     const levelWidth = 10800;
     const minPlayerX = 80;
     const maxPlayerX = levelWidth - 80;
-    const roninSpawnX = Math.round(levelWidth / 3); // ~3600 (1/3 da fase)
+    const ronin1SpawnX = Math.round(levelWidth / 3); // 3600 (1/3 da fase)
+    const ronin2SpawnX = 8350; // entre 2/3 (7200) e 3/3 (10800)
+    const ronin2ZoneTriggerX = 7850;
     const bossSpawnX = Math.round(levelWidth * 0.945); // ~10206 (região final / 3/3 da fase)
-    const bossTriggerX = Math.round(levelWidth * 0.88); // ~9504
+    const bossTriggerX = Math.round(levelWidth * 0.885); // ~9558
 
     const anchor = { x: 260, y: groundY };
     const targetHeight = 146;
@@ -869,6 +871,7 @@
 
     let dangerTimer = 0;
     let dangerTriggered = false;
+    let ronin2DangerArmed = false;
     let dangerTitle = 'DANGER';
     let dangerSub = 'RONIN BLINDADO';
 
@@ -900,8 +903,8 @@
         { id: 'crate_2', kind: 'crate', x: 2850, y: groundY, w: 54, h: 50, hp: 30, maxHp: 30, broken: false, hitFlash: 0, dropType: 'heal' },
         { id: 'barrel_2', kind: 'barrel', x: 4650, y: groundY, w: 46, h: 52, hp: 20, maxHp: 20, broken: false, hitFlash: 0, dropType: 'blast' },
         { id: 'crate_3', kind: 'crate', x: 6400, y: groundY, w: 54, h: 50, hp: 30, maxHp: 30, broken: false, hitFlash: 0, dropType: 'heal' },
-        { id: 'barrel_3', kind: 'barrel', x: 7950, y: groundY, w: 46, h: 52, hp: 20, maxHp: 20, broken: false, hitFlash: 0, dropType: 'blast' },
-        { id: 'crate_4', kind: 'crate', x: 9150, y: groundY, w: 54, h: 50, hp: 30, maxHp: 30, broken: false, hitFlash: 0, dropType: 'heal' }
+        { id: 'crate_4', kind: 'crate', x: 8650, y: groundY, w: 54, h: 50, hp: 30, maxHp: 30, broken: false, hitFlash: 0, dropType: 'heal' },
+        { id: 'barrel_3', kind: 'barrel', x: 9220, y: groundY, w: 46, h: 52, hp: 20, maxHp: 20, broken: false, hitFlash: 0, dropType: 'blast' }
       ];
     }
 
@@ -1042,12 +1045,13 @@
       return createEnemyAt(x, {
         type: 'ronin',
         name: 'Ronin Blindado',
+        dangerLabel: 'RONIN BLINDADO',
         w: 66,
         h: 142,
         hp: 160,
         maxHp: 160,
-        patrolMinX: Math.max(200, x - 200),
-        patrolMaxX: Math.min(levelWidth - 90, x + 200),
+        patrolMinX: Math.max(200, x - 180),
+        patrolMaxX: Math.min(levelWidth - 90, x + 180),
         patrolSpeed: 65,
         chaseSpeed: 145,
         aggroRange: 430,
@@ -1074,17 +1078,27 @@
         createEnemyAt(1750, { patrolMinX: 1580, patrolMaxX: 1960, mindset: 'aggressive' }),
         createEnemyAt(2620, { patrolMinX: 2420, patrolMaxX: 2820, mindset: 'cautious' }),
 
-        // 1/3 da fase: Ronin Blindado
-        createRoninAt(roninSpawnX, { patrolMinX: roninSpawnX - 200, patrolMaxX: roninSpawnX + 200 }),
+        // 1/3 da fase: Ronin Blindado #1
+        createRoninAt(ronin1SpawnX, {
+          dangerLabel: 'RONIN BLINDADO • SETOR 1/3',
+          patrolMinX: ronin1SpawnX - 180,
+          patrolMaxX: ronin1SpawnX + 180
+        }),
 
         // Setor 2 (entre 1/3 e 2/3)
         createEnemyAt(4850, { patrolMinX: 4650, patrolMaxX: 5050, mindset: 'aggressive' }),
         createEnemyAt(6150, { patrolMinX: 5950, patrolMaxX: 6350 }),
-        createEnemyAt(7200, { patrolMinX: 7000, patrolMaxX: 7420, mindset: 'cautious' }),
+        createEnemyAt(7150, { patrolMinX: 6950, patrolMaxX: 7350, mindset: 'cautious' }),
 
-        // Setor 3 (entre 2/3 e arena do Boss)
-        createEnemyAt(8250, { patrolMinX: 8050, patrolMaxX: 8450, mindset: 'aggressive' }),
-        createEnemyAt(9120, { patrolMinX: 8920, patrolMaxX: 9320 })
+        // Entre 2/3 e 3/3: Ronin Blindado #2
+        createRoninAt(ronin2SpawnX, {
+          dangerLabel: 'RONIN BLINDADO • RETA FINAL',
+          patrolMinX: 8150,
+          patrolMaxX: 8550
+        }),
+
+        // Antes da arena do Boss
+        createEnemyAt(9120, { patrolMinX: 8920, patrolMaxX: 9320, mindset: 'aggressive' })
       ];
     }
 
@@ -1449,6 +1463,7 @@
       killCount = 0;
       dangerTimer = 0;
       dangerTriggered = false;
+      ronin2DangerArmed = false;
       aiCrossTimer = 0;
       aiCrossTargetX = null;
       anchor.x = 260;
@@ -2173,7 +2188,7 @@
 
       if (targetEnemy.type === 'ronin') {
         if (!dangerTriggered) {
-          triggerDangerAlert('DANGER', 'RONIN BLINDADO • SETOR 1/3');
+          triggerDangerAlert('DANGER', targetEnemy.dangerLabel || 'RONIN BLINDADO');
         }
         if (targetEnemy.cooldownTimer <= 0 && dist <= targetEnemy.heavyAttackRange) {
           startEnemyWindup(targetEnemy, dirToPlayer, true);
@@ -2239,6 +2254,11 @@
     function updateSingleEnemyAI(targetEnemy, dt, dtMs) {
       const isRonin = targetEnemy.type === 'ronin';
 
+      if (isRonin && targetEnemy.x >= ronin2SpawnX - 100 && !ronin2DangerArmed && anchor.x >= ronin2ZoneTriggerX) {
+        ronin2DangerArmed = true;
+        dangerTriggered = false;
+      }
+
       if (targetEnemy.hitFlash > 0) {
         targetEnemy.hitFlash = Math.max(0, targetEnemy.hitFlash - dt);
       }
@@ -2296,7 +2316,7 @@
         const prevX = targetEnemy.x;
 
         if (isRonin && !dangerTriggered && currentState !== 'dead' && dist <= targetEnemy.aggroRange + 30) {
-          triggerDangerAlert('DANGER', 'RONIN BLINDADO • SETOR 1/3');
+          triggerDangerAlert('DANGER', targetEnemy.dangerLabel || 'RONIN BLINDADO');
         }
 
         updateMindset(targetEnemy, dt, dist);
@@ -2843,9 +2863,9 @@
       const toriiStructures = [
         { x: 650, scale: 1.0 },
         { x: 2100, scale: 1.05 },
-        { x: roninSpawnX, scale: 1.15 },
+        { x: ronin1SpawnX, scale: 1.15 },
         { x: 5400, scale: 1.0 },
-        { x: 7400, scale: 1.05 },
+        { x: ronin2SpawnX, scale: 1.15 },
         { x: bossSpawnX, scale: 1.2 }
       ];
       for (const item of toriiStructures) {
