@@ -85,10 +85,6 @@
       color: #ffffff;
     }
 
-    .btn-ai-mode.hidden {
-      display: none;
-    }
-
     .start-menu,
     .game-over-screen {
       position: absolute;
@@ -340,7 +336,6 @@
       <canvas id="game" width="800" height="450"></canvas>
 
       <div class="top-bar-controls">
-        <button type="button" class="btn-menu-top btn-ai-mode hidden" id="btn-ai-mode" aria-label="Mudar estilo da IA">Estilo: Normal</button>
         <button type="button" class="btn-menu-top btn-ai-toggle" id="btn-ai-toggle" aria-label="Ativar ou desativar IA">IA: OFF</button>
         <button type="button" class="btn-menu-top" id="btn-open-menu" aria-label="Abrir menu inicial">Menu</button>
       </div>
@@ -368,7 +363,6 @@
 
     <p>
       <strong>I</strong>: ligar/desligar IA &nbsp;|&nbsp;
-      <strong>M</strong>: estilo IA &nbsp;|&nbsp;
       <strong>A / D</strong> ou <strong>Setas</strong>: andar/galopar &nbsp;|&nbsp;
       <strong>W / Cima</strong>: pular/montar &nbsp;|&nbsp;
       <strong>Espaço / J / Clique</strong>: atacar &nbsp;|&nbsp;
@@ -640,7 +634,6 @@
     const btnRestartEl = document.getElementById('btn-restart');
     const btnOpenMenuEl = document.getElementById('btn-open-menu');
     const btnAiToggleEl = document.getElementById('btn-ai-toggle');
-    const btnAiModeEl = document.getElementById('btn-ai-mode');
 
     let isMenuOpen = true;
     let isGameOver = false;
@@ -648,14 +641,17 @@
       startMenuEl.classList.remove('hidden');
     }
 
-    // --- CONFIGURAÇÃO DA IA ---
+    // --- CONFIGURAÇÃO DA IA (APENAS ESTILO NORMAL) ---
     let aiEnabled = false;
-    const aiModes = [
-      { id: 'normal', label: 'Normal', attackDist: 70, runAlways: true, dodgeWindup: true, useHorse: true, attackCooldown: 0.14 },
-      { id: 'aggressive', label: 'Agressiva', attackDist: 76, runAlways: true, dodgeWindup: true, useHorse: true, attackCooldown: 0.08 },
-      { id: 'cautious', label: 'Cautelosa', attackDist: 64, runAlways: false, dodgeWindup: true, useHorse: true, attackCooldown: 0.22 }
-    ];
-    let aiModeIndex = 0;
+    const aiConfig = {
+      id: 'normal',
+      label: 'Normal',
+      attackDist: 70,
+      runAlways: true,
+      dodgeWindup: true,
+      useHorse: true,
+      attackCooldown: 0.14
+    };
     let aiAttackTimer = 0;
     let aiJumpCooldown = 0;
     let aiCrossTimer = 0;
@@ -665,10 +661,6 @@
       if (btnAiToggleEl) {
         btnAiToggleEl.textContent = aiEnabled ? 'IA: ON' : 'IA: OFF';
         btnAiToggleEl.classList.toggle('active', aiEnabled);
-      }
-      if (btnAiModeEl) {
-        btnAiModeEl.textContent = `Estilo: ${aiModes[aiModeIndex].label}`;
-        btnAiModeEl.classList.toggle('hidden', !aiEnabled);
       }
     }
 
@@ -687,13 +679,7 @@
       }
     }
 
-    function cycleAiMode() {
-      aiModeIndex = (aiModeIndex + 1) % aiModes.length;
-      syncAiUI();
-    }
-
     if (btnAiToggleEl) btnAiToggleEl.addEventListener('click', toggleAI);
-    if (btnAiModeEl) btnAiModeEl.addEventListener('click', cycleAiMode);
 
     const samuraiBasePath = './Assets/Samurai/';
     const enemyBasePath = './Assets/Enemy/';
@@ -1509,7 +1495,7 @@
       }
     }
 
-    // --- CÉREBRO DA IA QUE JOGA PELO SAMURAI ---
+    // --- CÉREBRO DA IA (ESTILO NORMAL) ---
     function updatePlayerAI(dt) {
       if (!aiEnabled) return;
 
@@ -1530,7 +1516,7 @@
         return;
       }
 
-      const cfg = aiModes[aiModeIndex];
+      const cfg = aiConfig;
 
       // 1. Desviar de perigos explosivos no chão
       for (const h of groundHazards) {
@@ -1576,7 +1562,6 @@
         else keys.left = true;
         keys.run = true;
 
-        // Só pula se NÃO estiver montada (no cavalo, atravessar correndo é mais rápido e não desmonta)
         if (!horse.isMounted && isGrounded && aiJumpCooldown <= 0 && nearestDist < 175) {
           triggerJump();
           aiJumpCooldown = 0.85;
@@ -1617,7 +1602,6 @@
         const inFrontOfEnemy = (anchor.x - nearestEnemy.x) * nearestEnemy.facing > 0;
         const behindEnemy = (anchor.x - nearestEnemy.x) * nearestEnemy.facing < 0;
 
-        // TÁTICA ESPECÍFICA CONTRA O RONIN BLINDADO (sem desmontar)
         if (isRonin) {
           if (behindEnemy) {
             if (nearestDist <= (horse.isMounted ? 88 : 78)) {
@@ -1658,13 +1642,6 @@
               return;
             }
           }
-        }
-
-        // Contra Ninjas: no modo Cauteloso, dá um passo para trás no windup
-        if (cfg.id === 'cautious' && !isRonin && enemyCharging && nearestDist < 95) {
-          if (dirToEnemy > 0) keys.left = true;
-          else keys.right = true;
-          return;
         }
 
         const reach = horse.isMounted ? 86 : cfg.attackDist;
@@ -1799,12 +1776,6 @@
       if (e.code === 'KeyI') {
         e.preventDefault();
         toggleAI();
-        return;
-      }
-
-      if (e.code === 'KeyM' && aiEnabled) {
-        e.preventDefault();
-        cycleAiMode();
         return;
       }
 
@@ -3614,7 +3585,7 @@
 
       ctx.fillStyle = '#ffffff';
       ctx.font = '13px sans-serif';
-      const aiLabel = aiEnabled ? ` | IA: ${aiModes[aiModeIndex].label.toUpperCase()}` : '';
+      const aiLabel = aiEnabled ? ' | IA: NORMAL' : '';
       ctx.fillText(
         `HP: ${hp} | Montado: ${horse.isMounted ? 'SIM' : 'NÃO'} | Abates: ${killCount} | Pos: ${Math.round(anchor.x)}/${levelWidth}${aiLabel}`,
         14,
